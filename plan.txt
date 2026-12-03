@@ -1,0 +1,350 @@
+=====================================================================
+                    TRAIN HEIST - GAME PLAN
+                 (working title - name not decided)
+=====================================================================
+
+WHO DOES WHAT
+-------------
+- Designer (you): make every decision about how the game works:
+  story, rules, controls, missions, what's fun.
+- Claude: writes all the code and makes the art, based on your
+  decisions. If something is technically hard or impossible, Claude
+  will explain it in plain language and suggest options. You still pick.
+
+STATUS: Planning only. No code yet.
+
+
+=====================================================================
+1. THE PITCH (one paragraph)
+=====================================================================
+A 3D heist game. You and your crew fly a ship out of a hidden hangar
+in a frozen mountain city, chase a cargo train through a maze of
+railway lines in snowy mountains, rob it while it's moving and while
+you're under attack, then escape with the loot and sell it.
+
+Feeling we want: a fast, tense, chaotic robbery on a speeding train
+in the snowy mountains. Things go wrong, enemies arrive, and you
+have to get the cargo and get out.
+
+
+=====================================================================
+2. LORE / SETTING
+=====================================================================
+THE WORLD
+- Your home planet has been taken over by THE THEOCRACY.
+- The Theocracy is slowly draining the planet's resources and
+  shipping them off to another planet.
+- The planet's star is dying, so it now snows all the time.
+
+AINKRAD - THE MAIN CITY
+- Built on (and into) a mountain.
+- The whole city sits on top of a giant factory and mine. It looks
+  like a massive oil rig: everything is metal.
+- Snowy and wet: slush, ice, rust, steam, puddles, dim light.
+- Controlled by the Theocracy. Tanks patrol the streets.
+- The people are used as forced labour to run the factories and mines.
+
+YOU AND YOUR CREW
+- You hate the new government.
+- You build and hide your ships somewhere in the city.
+- You raid the Theocracy's trains and sell the cargo.
+
+OTHER CREWS
+- There are other raider crews as well. (Open question: friends,
+  rivals, or both? See Section 7.)
+
+
+=====================================================================
+3. CORE GAMEPLAY LOOP
+=====================================================================
+THE CORE OF THE GAME IS: PLANNING THE HEIST, THEN ATTACKING THE TRAIN.
+You win by being smart: attack the right train, at the right time,
+with the right tools.
+
+  1. HIDEOUT    - In your hidden hangar in Ainkrad. Get ready.
+  2. PLAN       - Scout the trains. See how heavily each one is
+                  defended and what it carries. Choose a target, where
+                  and when to hit it, and which tools, weapons and
+                  ship to bring.
+  3. LAUNCH     - Fly your ship out of the city without being caught.
+  4. HUNT       - Find and chase the target train on the rail network,
+                  getting past checkpoints and anti-aircraft guns.
+  5. HEIST      - Attack and rob the moving train while it defends
+                  itself.
+  6. ESCAPE     - Get away with the cargo.
+  7. SELL       - Sell the cargo. Spend money on upgrades, tools, new
+                  ships and weapons.
+  8. Repeat with bigger, more heavily defended trains.
+
+TRAIN DIFFICULTY
+- Some trains are heavily defended, some are lightly defended.
+- Heavily defended trains are harder to rob, but they should carry
+  better loot. (Open question Q24: is that right?)
+
+(Steps 1, 2 and 6 could be simple menus at first and become real
+3D places later. Your choice.)
+
+
+=====================================================================
+4. THE MAIN MAP - THE RAIL NETWORK
+=====================================================================
+- A network of train tracks spread across a maze of snowy mountains.
+- Tracks go through: valleys, tunnels, bridges over chasms, cliff
+  edges, switch junctions where lines split.
+- Several trains run on the network at once (cargo, armoured,
+  passenger, patrol?).
+- The mountains act as a maze for the ship: narrow canyons, peaks,
+  storms that make it hard to see.
+- Ainkrad sits somewhere on/near the network as the home base.
+
+
+=====================================================================
+5. KEY PIECES OF THE GAME
+=====================================================================
+THE SHIP
+- What the crew flies to reach the train and escape.
+- About 10 ships to buy. You own several but fly one per mission.
+- Better ships have weapons.
+- Flying feel: realistic but fast.
+
+THE TRAIN
+- Made of cars (engine, cargo cars, guard cars, etc).
+- Moves along the track the whole time - it never waits for you.
+- Can be slowed, stopped, derailed, or switched onto another track
+  at a junction.
+- About 60 different trains, to be designed later.
+
+CAMERA / PLAYERS
+- First person.
+- Single-player, or co-op with up to 4 players. Empty crew spots
+  are filled by computer-controlled crew members.
+
+WEAPONS & GEAR
+- High-tech swords, guns, drones, bombs.
+- Armour and tech suits.
+
+WORLD CONDITIONS
+- Day/night cycle.
+- Storms and blizzards.
+
+THE CREW
+- A crew has 4 members.
+- Each member has a different job. Examples so far:
+    - Pilot    - flies the ship.
+    - Gunner   - attacks: fights the train's defences.
+    - (2 more jobs to decide - see Q2b)
+
+ENEMIES - THE THEOCRACY DEFENDS ITS TRAINS
+- Turrets         - guns mounted on the train itself.
+- Drones          - flying attackers that chase your ship / crew.
+- Checkpoints     - guarded points along the tracks.
+- Anti-aircraft   - guns that shoot at your ship, on the train
+                    and/or along the route.
+- Maybe also: guards on the train, patrol ships, tanks near the city.
+- Possibly other crews trying to steal the same cargo.
+
+TOOLS
+- Gear you bring on a heist. Picking the right tools for the
+  train you're robbing is a big part of the strategy.
+- (Which tools exist is open - see Q25.)
+
+CARGO
+- What you steal and sell. Different types worth different amounts.
+
+SPENDING MONEY
+- Upgrades, tools, new ships, weapons.
+
+MISSION FAILURE
+- If the whole crew is killed, the mission fails.
+
+
+=====================================================================
+5b. HEIST TYPES (the main part of the game)
+=====================================================================
+How you rob a train depends on what it's carrying. Each of the ~60
+trains will use one or more of these:
+
+  - HAND THEFT       - Board the train and carry the loot out by hand.
+  - CAR THEFT        - Steal an entire train car.
+  - PRISONER RESCUE  - Free prisoners being transported.
+  - ASSASSINATION    - Kill a high-level politician or general on board.
+  - ANIMAL RESCUE    - Rescue animals being transported.
+  - LIQUID PUMPING   - Pump liquid cargo out of tanker cars.
+  - SABOTAGE         - Derail or blow up the train.
+
+(The full list of 60 trains will be planned later.)
+
+STEALTH vs. FIGHTING
+- Every route has checkpoints, bridges, tunnels and enemy bases.
+  Picking where and when to strike is part of the plan.
+- Undetected: if the plan is carried out almost perfectly, the whole
+  mission can be done without the enemy ever noticing you.
+- Detected: the alarm goes off and the crew has to fight its way
+  through.
+
+
+=====================================================================
+6. TECHNICAL PLAN (Claude's recommendation - you can overrule)
+=====================================================================
+ENGINE: Godot 4 (free, no account needed, runs well on Windows).
+  - Godot projects are mostly text files, so Claude can write and
+    edit everything directly.
+  - You'd only need to install Godot and press "Play" to test.
+  - Alternative: a browser game (Three.js) - runs in a web page, no
+    install, but less powerful for a big 3D world.
+
+ART STYLE: Stylised low-poly 3D.
+  - Simple shapes, strong colours and lighting, lots of snow, fog
+    and glowing lights. Claude can build these in code, and they
+    still look good.
+  - Realistic art would need models made by an artist or bought.
+
+BUILD ORDER (small steps, each one playable):
+  Step 1. A train running on a looping track through simple snowy
+          hills.
+  Step 2. A ship you can fly that can catch up to the train.
+  Step 3. Getting onto the train and grabbing cargo.
+  Step 4. Enemies that attack you.
+  Step 5. Escaping and scoring the loot.
+  Step 6. Ainkrad, the hideout, selling, upgrades.
+  Step 7. Other crews, more trains, story missions.
+
+  NOTE: The mountain maze and track network will be made by the
+  designer's brother, so it's not in Claude's build steps.
+
+  NOTE ON MULTIPLAYER: Because the game has co-op for up to 4
+  players, the code needs to be built for multiplayer from Step 1.
+  Adding it later is much harder. This makes each step take longer,
+  but it avoids having to rebuild everything.
+  After each step you play it and decide what changes.
+
+
+=====================================================================
+7. OPEN QUESTIONS - YOUR DECISIONS NEEDED
+=====================================================================
+These don't all need answers now. We need answers to the first few
+before we start building.
+
+PLAYER & CAMERA
+ [x] Q1. ANSWERED: Single-player AND co-op with up to 4 players
+         (one real player per crew member).
+ [x] Q2. ANSWERED: In single-player (or with fewer than 4 players),
+         the empty crew spots are computer-controlled.
+ [ ] Q2b. What are all 4 crew jobs? (So far: pilot, gunner. Ideas
+          for the other 2: hacker/engineer, boarder who jumps onto the
+          train, cargo handler, medic, scout.)
+ [x] Q3. ANSWERED: First person.
+
+THE HEIST
+ [~] Q4. Who does what? PARTLY ANSWERED: each crew member has their
+         own job. Still open: which job do YOU play? (Decide later.)
+ [x] Q5. ANSWERED: This is the main part of the game. There are many
+         different kinds of heist, depending on the cargo/target.
+         See Section 5b "Heist Types". ~60 different trains to be
+         planned later.
+ [x] Q6. ANSWERED: Yes, lots of combat. Weapons include high-tech
+         swords, drones, guns and bombs. Also armour and tech suits.
+ [~] Q7. PARTLY ANSWERED: If the whole crew is killed, the mission
+         fails. Still open: are there other ways to fail? (e.g. train
+         reaches its destination, target escapes, cargo destroyed.)
+ [x] Q8. ANSWERED: Yes to all. Trains can be slowed, stopped,
+         derailed, and switched onto other tracks at junctions.
+
+THE SHIP
+ [x] Q9. ANSWERED: You can buy new ships, but only use one at a time.
+ [x] Q10. ANSWERED: Better ships have weapons. About 10 ships total.
+ [x] Q11. ANSWERED: Realistic but fast.
+
+THE WORLD
+ [ ] Q12. Is the mountain map one big open area you fly around
+          freely, or do you pick a mission and go straight to a
+          train?
+ [ ] Q13. Can you walk around Ainkrad, or is the city a menu?
+ [x] Q14. ANSWERED: Yes - day/night cycle AND storms/blizzards.
+
+OTHER CREWS
+ [ ] Q15. Are other crews allies, rivals, or both? Can you recruit
+          people from them?
+ [ ] Q16. Do they also rob trains during your heists?
+
+PROGRESSION
+ [x] Q17. What do you spend money on? ANSWERED: upgrades, tools,
+          new ships and weapons.
+ [ ] Q18. Is there a story with an ending (e.g. overthrow the
+          Theocracy), or does it go on forever?
+ [ ] Q19. Does the Theocracy get stronger/angrier the more you rob?
+
+NAMES
+ [ ] Q20. Name of the game.
+ [ ] Q21. Name of the planet and the star.
+ [ ] Q22. Does the Theocracy have a proper name or a god/leader?
+ [ ] Q23. Your crew's name and the main character.
+
+PLANNING & STRATEGY
+ [ ] Q24. Do heavily defended trains carry better loot?
+ [ ] Q25. What tools are there? Ideas: EMP to knock out drones and
+          turrets, jammer to get past checkpoints, cutting torch for
+          cargo doors, grappling cable, smoke/flares against
+          anti-aircraft, explosives to block or derail.
+ [ ] Q26. How do you scout and plan? e.g. a map screen showing train
+          routes, timetables, defences and cargo, where you mark your
+          attack point?
+ [x] Q27. ANSWERED: The route has checkpoints, bridges, tunnels and
+          enemy bases. Where and when you strike matters. Stealth is
+          possible: if you get detected you have to fight, but a
+          near-perfect plan lets you finish the mission undetected.
+ [ ] Q28. What gets you detected? Ideas: being seen by guards or
+          drones, flying through checkpoint scanners, setting off
+          alarms, loud weapons, a body being found, being spotted
+          near an enemy base.
+ [ ] Q29. Is there a reward for staying undetected? (e.g. bonus
+          money, better rating, the train doesn't call for backup)
+ [ ] Q30. Once detected, does it get worse over time? (e.g.
+          reinforcements arrive, the train speeds up, bases launch
+          drones)
+
+
+=====================================================================
+8. DECISIONS LOG
+=====================================================================
+(Every time you decide something, it gets written here with the date,
+so we never lose track.)
+
+2026-12-03 - Game is 3D.
+2026-12-03 - Setting: snowy planet with a dying star, ruled by the
+             Theocracy, which ships its resources off-world.
+2026-12-03 - Home city is Ainkrad: metal city built on a mountain, on
+             top of a factory and mine, like a giant oil rig. Tank
+             patrols, forced labour.
+2026-12-03 - Player and crew fly a ship to rob moving trains while
+             under attack, then escape with the cargo and sell it.
+2026-12-03 - Main map is a rail network spread across a snowy
+             mountain maze.
+2026-12-03 - Other raider crews exist.
+2026-12-03 - Crews have 4 members, each with a different job
+             (flying, attacking, and so on).
+2026-12-03 - Core gameplay is PLANNING and ATTACKING trains. You must
+             attack the right train at the right time with the right
+             tools.
+2026-12-03 - Theocracy defences: turrets, drones, checkpoints,
+             anti-aircraft. They actively defend their trains.
+2026-12-03 - Trains differ in defence: some heavily defended, some not.
+2026-12-03 - Money is spent on upgrades, tools, new ships and weapons.
+2026-12-03 - The mountain maze / track network will be made by the
+             designer's brother (removed from Claude's build steps).
+2026-12-03 - Single-player plus co-op for up to 4 players. Computer
+             controls any empty crew spots.
+2026-12-03 - First-person camera.
+2026-12-03 - Many heist types depending on cargo: hand theft, car
+             theft, prisoner rescue, assassination, animal rescue,
+             liquid pumping, sabotage. ~60 trains to plan later.
+2026-12-03 - Weapons: high-tech swords, guns, drones, bombs. Plus
+             armour and tech suits.
+2026-12-03 - Mission fails if the whole crew is killed.
+2026-12-03 - Trains can be slowed, stopped, derailed and switched.
+2026-12-03 - ~10 ships to buy, one used per mission. Better ones
+             have weapons. Flying is realistic but fast.
+2026-12-03 - Day/night cycle and storms/blizzards.
+2026-12-03 - Routes have checkpoints, bridges, tunnels and enemy
+             bases. Stealth is possible: detected = fight; a near-
+             perfect plan = mission done undetected.
