@@ -115,7 +115,7 @@ THE TRAIN
 - About 60 different trains, to be designed later.
 
 CAMERA / PLAYERS
-- First person.
+- Thrid person priority
 - Single-player, or co-op with up to 4 players. Empty crew spots
   are filled by computer-controlled crew members.
 
@@ -186,12 +186,7 @@ STEALTH vs. FIGHTING
 =====================================================================
 6. TECHNICAL PLAN (Claude's recommendation - you can overrule)
 =====================================================================
-ENGINE: Godot 4 (free, no account needed, runs well on Windows).
-  - Godot projects are mostly text files, so Claude can write and
-    edit everything directly.
-  - You'd only need to install Godot and press "Play" to test.
-  - Alternative: a browser game (Three.js) - runs in a web page, no
-    install, but less powerful for a big 3D world.
+ENGINE: Browser Game, javascript custom engine (see public/3d.js please extend this engine)
 
 ART STYLE: Stylised low-poly 3D.
   - Simple shapes, strong colours and lighting, lots of snow, fog
@@ -233,7 +228,8 @@ PLAYER & CAMERA
  [ ] Q2b. What are all 4 crew jobs? (So far: pilot, gunner. Ideas
           for the other 2: hacker/engineer, boarder who jumps onto the
           train, cargo handler, medic, scout.)
- [x] Q3. ANSWERED: First person.
+          Response: hacker / engineer, howevew these should not be assigned to plays they are different roles that any player can 
+ [x] Q3. ANSWERED: Third person, but potential for first person. 
 
 THE HEIST
  [~] Q4. Who does what? PARTLY ANSWERED: each crew member has their
@@ -265,6 +261,7 @@ THE WORLD
 OTHER CREWS
  [ ] Q15. Are other crews allies, rivals, or both? Can you recruit
           people from them?
+          4 Player CO-OP game, single player is harder because you have to manage more at once. 
  [ ] Q16. Do they also rob trains during your heists?
 
 PROGRESSION
