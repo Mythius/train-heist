@@ -49,9 +49,15 @@ YOU AND YOUR CREW
 - You build and hide your ships somewhere in the city.
 - You raid the Theocracy's trains and sell the cargo.
 
-OTHER CREWS
-- There are other raider crews as well. (Open question: friends,
-  rivals, or both? See Section 7.)
+OTHER CREWS (RIVALS)
+- There are other raider crews. They are rivals.
+- They fight the Theocracy, but they can also fight you.
+- They rob trains too, sometimes the same train as you, during
+  your heist.
+- They will try to steal the cargo from you.
+
+THE THEOCRACY FIGHTS BACK
+- The more you rob, the stronger and angrier the Theocracy gets.
 
 
 =====================================================================
@@ -184,9 +190,12 @@ STEALTH vs. FIGHTING
 
 
 =====================================================================
-6. TECHNICAL PLAN (Claude's recommendation - you can overrule)
+6. TECHNICAL PLAN
 =====================================================================
 ENGINE: Browser Game, javascript custom engine (see public/3d.js please extend this engine)
+  - Language: TypeScript, runs in the web browser.
+  - Server: Bun (index.ts -> server/). Multiplayer rooms/lobby already
+    set up (server/rooms.ts, server/protocol.ts).
 
 ART STYLE: Stylised low-poly 3D.
   - Simple shapes, strong colours and lighting, lots of snow, fog
@@ -259,17 +268,23 @@ THE WORLD
  [x] Q14. ANSWERED: Yes - day/night cycle AND storms/blizzards.
 
 OTHER CREWS
- [ ] Q15. Are other crews allies, rivals, or both? Can you recruit
-          people from them?
-          4 Player CO-OP game, single player is harder because you have to manage more at once. 
- [ ] Q16. Do they also rob trains during your heists?
+ [x] Q15. ANSWERED: Rival crews. They fight the government AND can
+          fight you. They will try to steal the cargo from you.
+          4 Player CO-OP game, single player is harder because you have to manage more at once.
+ [x] Q16. ANSWERED: Yes, rival crews also rob trains during your
+          heists.
+ [ ] Q15b. Can you recruit people from rival crews? (still open)
 
 PROGRESSION
  [x] Q17. What do you spend money on? ANSWERED: upgrades, tools,
           new ships and weapons.
  [ ] Q18. Is there a story with an ending (e.g. overthrow the
           Theocracy), or does it go on forever?
- [ ] Q19. Does the Theocracy get stronger/angrier the more you rob?
+ [x] Q19. ANSWERED: Yes, the Theocracy gets stronger/angrier the
+          more you rob.
+ [ ] Q19b. How does it show? Ideas: more guards and turrets on
+          trains, more checkpoints, patrols near your hideout, wanted
+          level, raids on the hideout.
 
 NAMES
  [ ] Q20. Name of the game.
@@ -345,3 +360,8 @@ so we never lose track.)
 2026-12-03 - Routes have checkpoints, bridges, tunnels and enemy
              bases. Stealth is possible: detected = fight; a near-
              perfect plan = mission done undetected.
+2026-12-03 - Rival crews fight the Theocracy and can fight you. They
+             rob trains during your heists and try to steal your cargo.
+2026-12-03 - The Theocracy gets stronger/angrier the more you rob.
+2026-12-03 - Tech: TypeScript browser game. Extend the custom engine
+             in public/3d.js. Bun server with multiplayer rooms.
