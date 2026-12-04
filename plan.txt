@@ -538,3 +538,14 @@ so we never lose track.)
              to every test page).
 2026-12-03 - Tech: TypeScript browser game. Extend the custom engine
              in public/3d.js. Bun server with multiplayer rooms.
+2026-12-04 - Character design: sleek tactical hex-carbon suit; helmet
+             with two round red goggles and a respirator (twin gas
+             filters), antenna, ear modules, lamp; glowing lights;
+             backpack on the generator, pouches, holster. Cloth comes
+             in 3 styles (scarf, half cape, long cloak) - cyan for
+             raiders, red for the Theocracy. Fully animated (walk, run,
+             aim, jump, boost, grapple, carry, downed).
+2026-12-04 - Controls: click = fullscreen + mouse, Esc leaves; F1
+             restart; R reload (20-shot rifle cell); mouse wheel zoom
+             (all the way in = first person / cockpit); hold right-click
+             while flying to look around.

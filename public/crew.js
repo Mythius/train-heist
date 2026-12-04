@@ -170,50 +170,7 @@ function rayBounds(o, d, b) {
   return t0 > 0 ? t0 : null; // starting inside doesn't count
 }
 
-// -----------------------------------------------------------------------------
-// The suit: full-body white hex-carbon armour (raiders), helmet with red
-// goggles, hydrogen generator on the back with its cyan glow.
-// Local: +X forward, +Y up, feet at y = 0.
-// -----------------------------------------------------------------------------
-const SUIT_COLORS = {
-  raider: { suit: "#e9edf1", plate: "#cfd6dd", joint: "#8e979f", goggle: { fill: "#ff3b30", shade: false } },
-  theocracy: { suit: "#25282c", plate: "#9aa1a8", joint: "#141618", goggle: { fill: "#ff3b30", shade: false }, glow: { fill: "#ff3b30", shade: false } },
-};
-const SUIT_GLOW = { fill: "#5fe8ff", shade: false };
-
-function buildSuitMesh(colors = SUIT_COLORS.raider) {
-  const c = colors, b = new CarBuilder(c.suit);
-  // Legs + boots (boots dark: the magnets).
-  for (const z of [-0.13, 0.13]) {
-    b.box(-0.12, 0.16, 0, 0.12, z - 0.09, z + 0.09, c.joint);        // boot
-    b.box(-0.08, 0.08, 0.12, 0.5, z - 0.08, z + 0.08, c.suit);       // shin
-    b.box(-0.06, 0.1, 0.42, 0.56, z - 0.085, z + 0.085, c.plate);    // knee plate
-    b.box(-0.09, 0.09, 0.5, 0.92, z - 0.09, z + 0.09, c.suit);       // thigh
-  }
-  b.box(-0.12, 0.12, 0.88, 1.0, -0.22, 0.22, c.joint);               // belt
-  // Torso: chest plate.
-  b.loft([[1.0, -0.2], [1.0, 0.2], [1.45, 0.25], [1.45, -0.25]], -0.12,
-         [[1.0, -0.2], [1.0, 0.2], [1.45, 0.25], [1.45, -0.25]], 0.13, c.suit);
-  b.box(0.13, 0.16, 1.12, 1.4, -0.18, 0.18, c.plate);
-  // Arms.
-  for (const z of [-0.33, 0.33]) {
-    b.box(-0.07, 0.07, 1.22, 1.46, z - 0.08, z + 0.08, c.plate);     // shoulder
-    b.box(-0.06, 0.06, 0.92, 1.24, z - 0.06, z + 0.06, c.suit);      // upper arm
-    b.box(-0.02, 0.24, 0.9, 1.0, z - 0.055, z + 0.055, c.suit);      // forearm (bent forward)
-    b.box(0.24, 0.32, 0.89, 1.0, z - 0.05, z + 0.05, c.joint);       // glove
-  }
-  // Helmet: full face mask with goggles.
-  b.box(-0.04, 0.06, 1.45, 1.53, -0.07, 0.07, c.joint);              // neck
-  b.loft([[1.52, -0.14], [1.52, 0.14], [1.8, 0.14], [1.8, -0.14]], -0.14,
-         [[1.54, -0.12], [1.54, 0.12], [1.78, 0.12], [1.78, -0.12]], 0.15, c.suit);
-  b.box(0.15, 0.17, 1.66, 1.72, -0.1, 0.1, c.goggle);                // goggles
-  b.box(0.15, 0.2, 1.55, 1.62, -0.05, 0.05, c.joint);                // filter / mask
-  // Generator on the back + its glow + the cord.
-  b.box(-0.3, -0.12, 1.0, 1.4, -0.16, 0.16, c.joint);
-  b.box(-0.31, -0.3, 1.1, 1.3, -0.08, 0.08, c.glow || SUIT_GLOW);
-  b.boxPair(-0.05, 0.05, 1.47, 1.5, 0.27, 0.39, c.glow || SUIT_GLOW); // shoulder lights
-  return b.mesh.fixOverlaps();
-}
+// The suit model (jointed, animated, with cloth) lives in suit.js.
 
 // -----------------------------------------------------------------------------
 // CrewMember
@@ -225,7 +182,7 @@ class CrewMember {
    * options: platforms (what boots can lock onto: makeCarPlatforms(train), plus
    * ship.platform), solid (meshProbe of rock + ground), specs, colors.
    */
-  constructor({ platforms = [], solid = null, specs = CREW_SPECS, colors = SUIT_COLORS.raider } = {}) {
+  constructor({ platforms = [], solid = null, specs = CREW_SPECS, colors = SUIT_COLORS.raider, cloth = "halfcape" } = {}) {
     this.platforms = platforms;
     this.solid = solid;
     this.specs = specs;
@@ -243,10 +200,11 @@ class CrewMember {
     this._blend = null;                   // camera smoothing when stepping between cars
     this.grapple = null;
     this.carrying = null;                 // a crate in your arms (heist.js)
-    this.mesh = buildSuitMesh(colors);
+    this.rig = new SuitRig(colors, { cloth });
   }
 
-  addTo(scene) { scene.add(this.mesh); this._syncMesh(); }
+  addTo(scene) { this.rig.addTo(scene); this._syncMesh(); }
+  setCloth(style) { this.rig.setCloth(style); }
 
   /** Lock the boots onto `plat` at local (x, z). Look along it unless `look` is given. */
   placeOn(plat, x = 0, z = 0, look = null) {
@@ -282,13 +240,14 @@ class CrewMember {
 
   /** input: forward (-1..1), strafe (-1..1, + = right), run (0/1), jump (0/1). */
   update(dt, input = {}) {
-    if (this.dead) { this._syncMesh(); return; }
+    this.moveSpeed = 0;
+    if (this.dead) { this._syncMesh(dt); return; }
     if (this.boostFlash) this.boostFlash = Math.max(0, this.boostFlash - dt);
     this._updateGrapple(dt);
     if (this.mode === "deck") this._updateDeck(dt, input);
     else if (this.mode === "zip") this._updateZip(dt, input);
     else this._updateFree(dt, input);
-    this._syncMesh();
+    this._syncMesh(dt);
   }
 
   // ---------------------------------------------------------------- on a deck
@@ -311,11 +270,14 @@ class CrewMember {
       const hh = p.deck(x, z);
       return hh != null && hh - this.foot <= sp.climb;
     };
+    const ox = this.x, oz = this.z;
     const nx = this.x + dx, nz = this.z + dz;
     if (can(nx, nz)) { this.x = nx; this.z = nz; }
     else if (p.canExit(nx, nz)) { this._leave(p, mv.scale(speed)); return; } // stepped off the ramp
     else if (can(nx, this.z)) this.x = nx;
     else if (can(this.x, nz)) this.z = nz;
+
+    this.moveSpeed = dt > 0 ? Math.hypot(this.x - ox, this.z - oz) / dt : 0;
 
     // Train cars: crossed the middle of a gap → step onto the next car.
     if (p.mid) {
@@ -371,6 +333,7 @@ class CrewMember {
     if (this.mode === "ground") {
       const speed = this.carrying ? sp.carrySpeed : run ? sp.runSpeed : sp.walkSpeed;
       this.velocity = new Point(mv.x * speed, this.velocity.y, mv.z * speed);
+      this.moveSpeed = Math.hypot(this.velocity.x, this.velocity.z);
       if (jump) { this.velocity = this.velocity.add(new Point(0, sp.jumpSpeed, 0)); this.mode = "air"; this._airTime = 0; this._boosts = 1; }
     } else if (jump && this._boosts > 0 && this._airTime > 0.1 && !this.carrying && (!this.canBoost || this.canBoost())) {
       // Boost jump: press jump again in the air — the suit thrusters fire once.
@@ -551,9 +514,18 @@ class CrewMember {
     this.camDist = Math.min(16, this.camDist);
   }
 
-  _syncMesh() {
-    this.mesh.visible = this.view !== "first" && !this.hidden;
-    if (this.dead) { setMeshFrame(this.mesh, this.position, this.up, this.heading.scale(-1)); return; } // lying down
-    setMeshFrame(this.mesh, this.position, this.heading, this.up);
+  _syncMesh(dt = 0) {
+    const st = {
+      visible: this.view !== "first" && !this.hidden,
+      speed: this.moveSpeed || 0,
+      mode: this.mode,
+      carrying: !!this.carrying,
+      aim: Math.asin(Math.max(-1, Math.min(1, this.look.dot(this.up)))) / DEG,
+      boost: (this.boostFlash || 0) / 0.35,
+      dead: this.dead,
+    };
+    // Downed: lying face down, head away from where we were facing... raised so the front sits on the floor.
+    if (this.dead) this.rig.update(dt, this.position.add(this.up.scale(0.17)), this.up.scale(-1), this.heading.scale(-1), st);
+    else this.rig.update(dt, this.position, this.heading, this.up, st);
   }
 }

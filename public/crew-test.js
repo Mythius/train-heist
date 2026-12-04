@@ -7,7 +7,7 @@
 // =============================================================================
 
 const carPlatforms = makeCarPlatforms(train);
-const crew = new CrewMember({ platforms: carPlatforms, solid: meshProbe([cliff, ground]) });
+const crew = new CrewMember({ platforms: carPlatforms, solid: meshProbe([cliff, ground]), cloth: params.get("cloth") || "halfcape" });
 crew.addTo(scene);
 const startCar = Math.min(train.cars.length - 1, Number(params.get("car") ?? 2));
 crew.placeOn(carPlatforms[startCar]);
@@ -29,6 +29,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "Space") e.preventDefault();
   if (e.code === "KeyV") crew.view = crew.view === "first" ? "third" : "first";
   if (e.code === "KeyG") crew.fireGrapple();
+  if (e.code === "KeyC" && !e.repeat) crew.setCloth(CLOTH_STYLES[(CLOTH_STYLES.indexOf(crew.rig.clothStyle) + 1) % CLOTH_STYLES.length]);
   if (e.code === "KeyF") scene.toggleFullscreen();
 });
 addEventListener("keyup", (e) => { keys[e.code] = false; });
@@ -96,7 +97,7 @@ function drawHud() {
     `train ${(train.speed * 3.6).toFixed(0)} km/h   car tilt ${tilt.toFixed(0)}°${upsideDown}`,
     `${fps.toFixed(0)} fps   view: ${crew.view} person`,
     `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Right-click/G grapple`,
-    `V view  F1 back onto the train  Esc leave fullscreen`,
+    `V view  C cloth (${crew.rig.clothStyle})  F1 back onto the train  Esc leave fullscreen`,
   ];
   lines.forEach((t, i) => ctx.fillText(t, 20, 32 + i * 21));
 

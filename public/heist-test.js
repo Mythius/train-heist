@@ -20,7 +20,7 @@ function spawnShip() {
 const ship = new Ship(spawnShip());
 ship.addTo(scene);
 const carPlatforms = makeCarPlatforms(train);
-const crew = new CrewMember({ platforms: [...carPlatforms, ship.platform], solid });
+const crew = new CrewMember({ platforms: [...carPlatforms, ship.platform], solid, cloth: params.get("cloth") || "halfcape" });
 // Boost jump runs on the suit generator (set up after combat exists, below).
 crew.addTo(scene);
 const heist = new Heist({ train, ship, crew, carPlatforms });
@@ -127,6 +127,11 @@ addEventListener("keydown", (e) => {
     else crew.view = crew.view === "first" ? "third" : "first";
   }
   if (e.code === "KeyG" && !piloting) crew.fireGrapple();
+  if (e.code === "KeyC" && !e.repeat) { // cycle the cloth: scarf → half cape → long cloak
+    const next = CLOTH_STYLES[(CLOTH_STYLES.indexOf(crew.rig.clothStyle) + 1) % CLOTH_STYLES.length];
+    crew.setCloth(next);
+    heist.say(`Cloth: ${{ scarf: "scarf", halfcape: "half cape", cloak: "long cloak" }[next]}`);
+  }
   if (e.code === "KeyR" && !piloting) combat.reload();
   if (e.code === "KeyF") scene.toggleFullscreen();
 });
@@ -261,7 +266,7 @@ function drawHud() {
       `Train ${near.d.toFixed(0)} m away   closing ${(closing * 3.6).toFixed(0)} km/h`,
       `Mouse turn/look  Hold right-click: look around  Wheel zoom  W/S fwd/back  A/D slide  Space/Shift up/down  Q boost`,
       `E  leave the controls (autopilot holds this spot, ramp opens)`,
-      `V view  F1 restart  Esc leave fullscreen`,
+      `V view  C cloth  F1 restart  Esc leave fullscreen`,
     );
   } else {
     const where = crew.dead ? "dead" : crew.mode === "deck" ? (crew.plat.kind === "inside" ? crew.plat.name : `on the ${crew.plat.name}`)
@@ -273,7 +278,7 @@ function drawHud() {
       `Autopilot: ${ap} (${err.toFixed(1)} m off)   ramp ${ship.rampOpen >= 1 ? "open" : ship.rampOpen <= 0 ? "shut" : "moving"}`,
       `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Left-click shoot  R reload  Right-click/G grapple`,
       nearCockpit() ? `E  take the controls` : `Walk to the front of the cabin and press E to fly`,
-      `V view  F1 restart  Esc leave fullscreen`,
+      `V view  C cloth  F1 restart  Esc leave fullscreen`,
     );
   }
   lines.push(`Loot aboard: $${heist.loot.toLocaleString()} (${heist.stowed} crates)   ` +

@@ -126,7 +126,8 @@ class Combat {
     const gunCars = this.carPlatforms.filter((p) => this.train.cars[p.ci].type === "gun");
     if (!gunCars.length) return;
     const plat = gunCars[this._guardsSpawned % gunCars.length], car = this.train.cars[plat.ci];
-    const g = new CrewMember({ platforms: this.carPlatforms, solid: this.solid, colors: SUIT_COLORS.theocracy });
+    const g = new CrewMember({ platforms: this.carPlatforms, solid: this.solid, colors: SUIT_COLORS.theocracy,
+      cloth: CLOTH_STYLES[Math.floor(Math.random() * CLOTH_STYLES.length)] });
     g.view = "third";
     g.placeOn(plat, -car.length / 2 + 0.8, 0); // the gun car's access hatch
     g.foot -= 1.6;                             // climbs up out of it
