@@ -263,6 +263,18 @@ function buildSuitBoot(c) {
   return b.mesh.fixOverlaps();
 }
 
+/** A ski, clipped under a boot. Origin: ankle (same as the boot). */
+function buildSuitSki(c) {
+  const b = new CarBuilder(c.dark);
+  const y0 = -0.145, y1 = -0.12;
+  b.box(-0.75, 0.7, y0, y1, -0.05, 0.05, c.dark);                                   // ski
+  b.loft([[y0, -0.05], [y0, 0.05], [y1, 0.05], [y1, -0.05]], 0.7,                  // upturned tip
+         [[y0 + 0.07, -0.04], [y0 + 0.07, 0.04], [y1 + 0.07, 0.04], [y1 + 0.07, -0.04]], 0.86, c.dark);
+  b.box(-0.6, 0.55, y1, y1 + 0.004, -0.012, 0.012, c.glow);                         // glow stripe
+  b.box(-0.13, 0.22, y1, y1 + 0.03, -0.06, 0.06, c.steel);                          // binding
+  return b.mesh.fixOverlaps();
+}
+
 /** Boost jet under a boot (scaled along -Y by strength). */
 function buildSuitFlame(c) {
   const b = new CarBuilder(c.glow.fill);
@@ -439,6 +451,7 @@ class SuitRig {
     this.thigh = [buildSuitThigh(c, -1), buildSuitThigh(c, 1)];
     this.shin = [buildSuitShin(c), buildSuitShin(c)];
     this.boot = [buildSuitBoot(c), buildSuitBoot(c)];
+    this.ski = [buildSuitSki(c), buildSuitSki(c)];
     this.weaponId = "rifle";
     this.weapon = new WeaponModel("rifle", c);
     this.flame = [buildSuitFlame(c), buildSuitFlame(c)];
@@ -461,7 +474,7 @@ class SuitRig {
 
   get meshes() {
     return [this.pelvis, this.torso, this.head, ...this.upperArm, ...this.forearm, ...this.thigh, ...this.shin,
-      ...this.boot, ...this.weapon.meshes, ...this.flame, this.scarfWrap, this.cloth.mesh, this.cord.mesh];
+      ...this.boot, ...this.ski, ...this.weapon.meshes, ...this.flame, this.scarfWrap, this.cloth.mesh, this.cord.mesh];
   }
   addTo(scene) { this._scene = scene; for (const m of this.meshes) scene.add(m); }
   removeFrom(scene) { this._scene = null; for (const m of this.meshes) scene.remove(m); }
@@ -505,6 +518,11 @@ class SuitRig {
       if (st.boost > 0.05) { T.th = [8, -6]; T.sh = [-12, -8]; T.bt = [-10, -10]; }
       else { T.th = [38, 12]; T.sh = [-65, -35]; T.bt = [15, 10]; }
       T.lean = -5;
+    } else if (st.skiing) {
+      // Skiing: knees bent, skis parallel and flat; a deep tuck when crouched.
+      const cr = st.crouch || 0, th = 28 + 34 * cr, sh = -52 - 60 * cr;
+      T.th = [th, th]; T.sh = [sh, sh]; T.bt = [-(th + sh), -(th + sh)];
+      T.bob = -0.05 - 0.28 * cr; T.lean = 12 + 22 * cr;
     } else if (st.slide) {
       // Slide: low, leaning back, left leg out in front, right leg folded under.
       T.th = [72, 28]; T.sh = [-8, -128]; T.bt = [-30, 10];
@@ -564,6 +582,7 @@ class SuitRig {
     this.scarfWrap.visible = vis && this.cloth.style === "scarf";
     const boost = Math.max(0, Math.min(1, st.boost || 0));
     for (const fl of this.flame) fl.visible = vis && boost > 0.02;
+    for (const sk of this.ski) sk.visible = vis && !!st.skis;
     if (!vis && this.ang) { this._lastPos = pos; return; } // hidden: skip the work
 
     // Ease joints toward the pose.
@@ -602,6 +621,7 @@ class SuitRig {
       _place(this.thigh[i], th);
       _place(this.shin[i], sh);
       _place(this.boot[i], bt);
+      _place(this.ski[i], bt);
       // Boost jet out of the backpack booster on this side, angled down and back.
       _place(this.flame[i], _child(torso, -0.3, 0.35, s * 0.2, -18));
       this.flame[i].scale.set(1, 0.3 + 2.2 * boost, 1);

@@ -7,7 +7,7 @@
 // =============================================================================
 
 const carPlatforms = makeCarPlatforms(train);
-const crew = new CrewMember({ platforms: carPlatforms, solid: meshProbe([cliff, ground]), cloth: params.get("cloth") || "halfcape" });
+const crew = new CrewMember({ platforms: carPlatforms, solid: meshProbe([cliff, ground, hill]), cloth: params.get("cloth") || "halfcape" });
 crew.orbit = true;
 const helmet = new Helmet(scene, canvas);
 crew.addTo(scene);
@@ -25,6 +25,12 @@ function enterGame() {
 }
 addEventListener("keydown", (e) => {
   if (e.code === "F1") { e.preventDefault(); crew.placeOn(carPlatforms[startCar]); return; }
+  if (e.code === "F2") { // top of the ski hill, skis on
+    e.preventDefault(); crew.grapple = null; crew.plat = null; crew._frame = null; crew.dead = false;
+    crew.mode = "air"; crew._airTime = 1; crew.velocity = new Point(0, 0, 0);
+    crew.position = HILL.top.position; crew.look = HILL.top.forward; crew.camLook = HILL.top.forward; crew.skis = true; return;
+  }
+  if (e.code === "KeyK" && !e.repeat) crew.toggleSkis();
   if (e.code === "Escape") { if (document.fullscreenElement) document.exitFullscreen(); else enterGame(); }
   if (!keys[e.code] && e.code === "Space") jumpPressed = true;
   keys[e.code] = true;
@@ -102,8 +108,8 @@ function drawHud() {
     `${where}`,
     `train ${(train.speed * 3.6).toFixed(0)} km/h   car tilt ${tilt.toFixed(0)}°${upsideDown}`,
     `${fps.toFixed(0)} fps   view: ${crew.view} person`,
-    `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  C crouch (running: slide)  Space jump (again in the air: boost)  Right-click/G grapple`,
-    `V view  B cloth (${crew.rig.clothStyle})  L lens  F1 back onto the train  Esc leave fullscreen`,
+    `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  C crouch (running: slide)  K skis (Shift: boosters)  Space jump (again in the air: boost)  Right-click/G grapple`,
+    `V view  B cloth (${crew.rig.clothStyle})  L lens  F1 back onto the train  F2 ski hill  Esc leave fullscreen`,
   ];
   lines.forEach((t, i) => ctx.fillText(t, 20, 32 + i * 21));
 

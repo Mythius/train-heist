@@ -8,7 +8,7 @@
 // World: test-world.js. Click to grab the mouse.
 // =============================================================================
 
-const solid = meshProbe([cliff, ground]);
+const solid = meshProbe([cliff, ground, hill]);
 const collide = makeShipCollider(solid, train);
 
 // Start behind the train, out over the drop, pointing the way it's going.
@@ -29,7 +29,8 @@ const heist = new Heist({ train, ship, crew, carPlatforms });
 heist.addTo(scene);
 const combat = new Combat({ train, ship, crew, heist, carPlatforms, solid });
 crew.canBoost = () => combat.power >= crew.specs.boostCost;
-crew.onBoost = (cost) => { combat.power -= cost; };
+crew.onBoost = (cost) => { combat.power = Math.max(0, combat.power - cost); };
+crew.hasPower = () => combat.power > 1; // ski boosters run until the generator is empty
 combat.addTo(scene);
 const camera = new FreeCamera();
 
@@ -67,6 +68,17 @@ function holdTarget() {
     velocity: car.forward.scale(train.speed),
     yaw: yawOf(Ff) + hold.yawOff,
   };
+}
+
+// Test shortcut: stand at the top of the ski hill with skis on.
+function goToHill() {
+  if (piloting) leaveControls();
+  crew.grapple = null; crew.plat = null; crew._frame = null; crew.dead = false;
+  crew.mode = "air"; crew._airTime = 1; crew.velocity = new Point(0, 0, 0);
+  crew.position = HILL.top.position;
+  crew.look = HILL.top.forward; crew.camLook = HILL.top.forward;
+  crew.skis = true;
+  heist.say("Top of the ski hill. Skis on (K). Shift: boosters, C: tuck, S: brake");
 }
 
 function leaveControls() {
@@ -112,6 +124,7 @@ function enterGame() {
 }
 addEventListener("keydown", (e) => {
   if (e.code === "F1") { e.preventDefault(); location.reload(); return; } // restart the heist
+  if (e.code === "F2") { e.preventDefault(); goToHill(); return; }       // test: top of the ski hill
   if (e.code === "Escape") {
     if (document.fullscreenElement) document.exitFullscreen();
     else enterGame(); // works in browsers that allow it; otherwise click
@@ -138,6 +151,7 @@ addEventListener("keydown", (e) => {
     crew.setCloth(next);
     heist.say(`Cloth: ${{ scarf: "scarf", halfcape: "half cape", cloak: "long cloak" }[next]}`);
   }
+  if (e.code === "KeyK" && !piloting && !e.repeat && crew.toggleSkis()) heist.say(crew.skis ? "Skis on" : "Skis off");
   if (e.code === "KeyR" && !piloting) combat.reload();
   // Weapons: Q next, 4-9 pick one (1-3 are the hatch tools).
   if (e.code === "KeyQ" && !piloting && !e.repeat) combat.arsenal.next(e.shiftKey ? -1 : 1);
@@ -307,6 +321,7 @@ function drawVirtual(ctx, W, H) {
     ["Generator", `${combat.power.toFixed(0)}%`],
     ["Suit", `${combat.crewHealth.toFixed(0)}%`],
     ["Grapple", crew.grapple ? "out" : crew.carrying ? "hands full" : "ready"],
+    ["Skis", crew.skis ? (crew.mode === "ground" ? `on  ${(crew.moveSpeed * 3.6).toFixed(0)} km/h` : "on") : "carried (K)"],
     ["Boost", combat.power >= crew.specs.boostCost ? "ready" : "low power"],
     ["Carrying", crew.carrying ? `crate $${crew.carrying.value.toLocaleString()}` : "-"],
     ["Loot aboard", `$${heist.loot.toLocaleString()} (${heist.stowed})`],
@@ -351,10 +366,11 @@ function drawHud() {
       `Train ${near.d.toFixed(0)} m away   closing ${(closing * 3.6).toFixed(0)} km/h`,
       `Mouse turn/look  Hold right-click: look around  Wheel zoom  W/S fwd/back  A/D slide  Space/Shift up/down  Q boost`,
       `E  leave the controls (autopilot holds this spot, ramp opens)`,
-      `V view  B cloth  L lens  F1 restart  Esc leave fullscreen`,
+      `V view  B cloth  L lens  F1 restart  F2 ski hill  Esc leave fullscreen`,
     );
+    if (crew.skis) lines.push(`Skis: mouse or A/D steer  W push  S brake  C tuck (faster)  Shift boosters  Space jump`);
   } else {
-    const stance = crew.slide ? "  SLIDING" : crew.sneaking ? "  SNEAKING (guards spot you closer)" : "";
+    const stance = crew.skis && crew.mode === "ground" ? `  SKIING ${(crew.moveSpeed * 3.6).toFixed(0)} km/h${crew.skiBoosting ? "  BOOST" : ""}${crew.crouching ? "  TUCK" : ""}` : crew.slide ? "  SLIDING" : crew.sneaking ? "  SNEAKING (guards spot you closer)" : "";
     const where = crew.dead ? "dead" : crew.mode === "deck" ? (crew.plat.kind === "inside" ? crew.plat.name : `on the ${crew.plat.name}`)
       : crew.mode === "zip" ? "on the grapple line" : crew.mode === "air" ? "in the air" : "on the rock";
     const ap = hold.fixed ? "hovering here" : `holding beside the ${train.cars[hold.ci].type} car`;
@@ -362,7 +378,7 @@ function drawHud() {
     lines.push(
       `ON FOOT  ${where}${stance}`,
       `Autopilot: ${ap} (${err.toFixed(1)} m off)   ramp ${ship.rampOpen >= 1 ? "open" : ship.rampOpen <= 0 ? "shut" : "moving"}`,
-      `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  C crouch/sneak (while running: slide)  Space jump (again in the air: boost)  Right-click/G grapple`,
+      `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  C crouch/sneak (while running: slide)  K skis  Space jump (again in the air: boost)  Right-click/G grapple`,
       `Left-click use weapon  Q / 4-9 switch weapon  R reload   (${weaponHint()})`,
       nearCockpit() ? `E  take the controls` : `Walk to the front of the cabin and press E to fly`,
       `V view  B cloth  L lens  F1 restart  Esc leave fullscreen`,

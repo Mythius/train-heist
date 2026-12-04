@@ -28,6 +28,18 @@ const CREW_SPECS = {
   slideSpeed: 10.5,   // crouch while running: slide off at this speed (m/s)…
   slideTime: 0.85,    //   …slowing down to a crouch over this long (s)
   slideSteer: 1.5,    //   how much you can turn mid-slide (per second)
+  // Skis (on rock / snow, not on the train): gravity pulls you down the hill, so the
+  // longer and steeper it is, the faster you go — until the air holds you back.
+  skiFriction: 0.03,  // snow friction (fraction of gravity)
+  skiDrag: 0.0032,    // air drag (× speed²) — top speed ≈ 120 km/h on the steepest part
+  tuckDrag: 0.0017,   //   …crouched in a tuck (C): faster
+  skiGrip: 4.5,       // how hard the edges hold a line when you turn (per second)
+  skiTurn: 110,       // A/D turn rate, degrees per second (the mouse steers too)
+  skiPush: 3.0,       // W: skate / pole along when slow (m/s²)…
+  skiPushMax: 7,      //   …up to this speed
+  skiBrake: 7,        // S: snowplough (m/s²)
+  skiBoost: 13,       // Shift: backpack boosters push you along (m/s²)…
+  skiBoostDrain: 12,  //   …using this much generator power per second
   jumpSpeed: 5.2,     // m/s upward (≈ 1.4 m high jump)
   boostUp: 6.0,       // boost jump: suit thrusters kick you up this fast (m/s), once per jump (≈ 4.5 m total)
   boostPush: 4.0,     //   …and this much forward, the way you're looking (m/s)
@@ -422,7 +434,9 @@ class CrewMember {
     if (mv.length() > 1) mv = mv.normalize();
     this._faceBody(dt, mv);
 
-    if (this.mode === "ground") {
+    if (this.mode === "ground" && this.skis) {
+      this._ski(dt, h, { forward, strafe, run, jump, crouch });
+    } else if (this.mode === "ground") {
       let speed;
       ({ speed, mv } = this._stance(dt, mv, run, crouch, this.carrying ? sp.carrySpeed : run ? sp.runSpeed : sp.walkSpeed));
       this.velocity = new Point(mv.x * speed, this.velocity.y, mv.z * speed);
@@ -468,14 +482,28 @@ class CrewMember {
       const down = new Point(0, -1, 0);
       const probeFrom = next.add(new Point(0, 1.0, 0));
       const hit = this.solid(probeFrom, down, 1.6);
-      if (hit != null && hit <= 1.02 && this.velocity.y <= 0) {
+      this._skiGap = 0;
+      if (this.mode === "ground" && this.skis && hit != null && hit > 1.02) {
+        // Skis: just above the snow for a moment (gravity brings you back), or airborne.
+        this._skiGap = hit - 1.0;
+        if (this._skiGap > 0.35) { this.mode = "air"; this._airTime = 0.2; this._boosts = 1; }
+      } else if (hit != null && hit <= 1.02 && (this.velocity.y <= 0 || (this.mode === "ground" && this.skis))) {
         next = probeFrom.add(down.scale(hit)); // stand on it
         if (this.mode === "air") {
-          this.lastLanding = -this.velocity.y;
-          if (-this.velocity.y > sp.deadlyFall) this.dead = true;
+          // How hard you hit: straight into the surface (on skis, landing along a slope is soft).
+          let impact = -this.velocity.y;
+          if (this.skis) {
+            const g = this._slope(next), n = new Point(-g.x, 1, -g.z).normalize();
+            impact = -this.velocity.dot(n);
+          }
+          this.lastLanding = impact;
+          if (impact > sp.deadlyFall) this.dead = true;
         }
         this.mode = "ground";
-        this.velocity = new Point(this.velocity.x, 0, this.velocity.z);
+        if (this.skis) { // keep gliding along the snow
+          const g = this._slope(next);
+          this.velocity = new Point(this.velocity.x, this.velocity.x * g.x + this.velocity.z * g.z, this.velocity.z);
+        } else this.velocity = new Point(this.velocity.x, 0, this.velocity.z);
       } else if (this.mode === "ground" && (hit == null || hit > 1.5)) {
         this.mode = "air"; this._airTime = 1; this._boosts = 1; // walked off an edge
       } else if (this.mode === "ground" && hit != null) {
@@ -487,6 +515,75 @@ class CrewMember {
       }
     }
     this.position = next;
+  }
+
+  // ------------------------------------------------------------------ skis
+  /** Put the skis on / take them off. */
+  toggleSkis() {
+    if (this.mode === "zip") return false;
+    this.skis = !this.skis;
+    this.slide = null;
+    return true;
+  }
+
+  /** Slope of the rock / snow under p: { x: dy/dx, z: dy/dz } (0 where it can't tell). */
+  _slope(p) {
+    if (!this.solid) return { x: 0, z: 0 };
+    const down = new Point(0, -1, 0), e = 0.7;
+    const hAt = (dx, dz) => {
+      const from = new Point(p.x + dx, p.y + 3, p.z + dz), hit = this.solid(from, down, 8);
+      return hit == null ? null : from.y - hit;
+    };
+    const xa = hAt(e, 0), xb = hAt(-e, 0), za = hAt(0, e), zb = hAt(0, -e);
+    return { x: xa != null && xb != null ? (xa - xb) / (2 * e) : 0, z: za != null && zb != null ? (za - zb) / (2 * e) : 0 };
+  }
+
+  /** On skis on the ground. dir = which way the skis point (flat). */
+  _ski(dt, dir, { forward = 0, strafe = 0, run = 0, jump = 0, crouch = 0 }) {
+    const sp = this.specs, g = sp.gravity;
+    if (strafe) { this.turnHead(-strafe * sp.skiTurn * dt, 0); dir = rotateAroundAxis(dir, new Point(0, 1, 0), -strafe * sp.skiTurn * dt).normalize(); }
+    this._faceBody(dt, dir);
+    const sl = this._slope(this.position);
+    let vx = this.velocity.x, vz = this.velocity.z;
+    // Gravity down the slope (the steeper, the harder it pulls).
+    const n2 = 1 + sl.x * sl.x + sl.z * sl.z;
+    vx += (-g * sl.x / n2) * dt; vz += (-g * sl.z / n2) * dt;
+    // Edges: split into along the skis and sideways; the edges kill the sideways part
+    // (most of it carries on along the skis — carving a turn keeps your speed).
+    let along = vx * dir.x + vz * dir.z;
+    const lx = vx - dir.x * along, lz = vz - dir.z * along, lat = Math.hypot(lx, lz);
+    const keep = Math.exp(-sp.skiGrip * dt), lost = lat * (1 - keep);
+    along += Math.sign(along || 1) * lost * 0.75;
+    // Push / brake / boosters.
+    if (forward > 0 && along < sp.skiPushMax) along += sp.skiPush * dt;
+    if (forward < 0) along -= Math.sign(along) * Math.min(Math.abs(along), sp.skiBrake * dt);
+    this.skiBoosting = false;
+    if (run && (!this.hasPower || this.hasPower())) {
+      along += sp.skiBoost * dt;
+      this.boostFlash = Math.max(this.boostFlash || 0, 0.25);
+      this.skiBoosting = true;
+      if (this.onBoost) this.onBoost(sp.skiBoostDrain * dt);
+    }
+    vx = dir.x * along + lx * keep; vz = dir.z * along + lz * keep;
+    // Friction and air drag (tuck = less drag).
+    const v = Math.hypot(vx, vz);
+    if (v > 1e-4) {
+      const dec = (sp.skiFriction * g + (crouch ? sp.tuckDrag : sp.skiDrag) * v * v) * dt;
+      const k = Math.max(0, v - dec) / v;
+      vx *= k; vz *= k;
+    }
+    // Up/down: ride along the surface — but the snow can only push, not pull. If it
+    // drops away faster than gravity can follow (a crest at speed), you fly.
+    const tangent = vx * sl.x + vz * sl.z, free = this.velocity.y - g * dt;
+    this.velocity = new Point(vx, (this._skiGap || 0) > 0.02 ? free : Math.max(tangent, free), vz);
+    this.moveSpeed = Math.hypot(vx, vz);
+    // Stance: knees bent, lower in a tuck.
+    this.slide = null; this._crouchWas = !!crouch;
+    this.crouching = !!crouch;
+    const ease = 1 - Math.exp(-10 * dt);
+    this.crouchAmt = (this.crouchAmt || 0) + ((crouch ? 1 : 0.3) - (this.crouchAmt || 0)) * ease;
+    this.slideAmt = (this.slideAmt || 0) * (1 - ease);
+    if (jump) { this.velocity = this.velocity.add(new Point(0, sp.jumpSpeed, 0)); this.mode = "air"; this._airTime = 0; this._boosts = 1; }
   }
 
   // ------------------------------------------------------------ grapple line
@@ -633,6 +730,8 @@ class CrewMember {
       boost: (this.boostFlash || 0) / 0.35,
       crouch: this.crouching ? 1 : 0,
       slide: !!this.slide,
+      skis: !!this.skis,
+      skiing: !!this.skis && this.mode === "ground",
       dead: this.dead,
       weapon: this.weaponState,           // set by the Arsenal (weapons.js); guards just carry a rifle
     };

@@ -170,6 +170,69 @@ const track = new Track(points, { loop: true, probe: meshProbe([cliff, ground]) 
 scene.add(buildRailMesh(track));
 scene.add(buildSupportsMesh(track));
 
+// -----------------------------------------------------------------------------
+// Ski hill: a long snow run off the outside of the east straight (x = 450), from
+// just below the rail down to the valley floor. Steep at the top, easing out,
+// with a few rollers (jumps) in the middle and raised edges.
+// HILL.top = { position, forward } — the start, for "go to the hill" keys.
+// -----------------------------------------------------------------------------
+function buildSkiHill() {
+  const X0 = 457, HALF = 45, LEN = 680, STEP = 6;
+  // Top: a little below the lowest bit of rail beside the hill.
+  let railY = Infinity;
+  for (let s = 0; s < track.length; s += 4) {
+    const p = track.frameAt(s).position;
+    if (Math.abs(p.x - 450) < 15 && Math.abs(p.z) < HALF + 10) railY = Math.min(railY, p.y);
+  }
+  const topY = railY - 3;
+  // Slope angle along the run (degrees), then integrate the drop and scale it to fit.
+  const smooth = (a, b, t) => { const k = Math.max(0, Math.min(1, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+  const angle = (d) => 44 * (1 - smooth(30, 560, d));
+  const raw = [0];
+  for (let d = STEP; d <= LEN; d += STEP) raw.push(raw[raw.length - 1] + Math.tan(angle(d - STEP / 2) * DEG) * STEP);
+  const k = topY / raw[raw.length - 1];
+  const roller = (d) => (d > 230 && d < 470 ? 3.2 * Math.sin((2 * Math.PI * (d - 230)) / 60) * Math.sin((Math.PI * (d - 230)) / 240) : 0);
+  const heightAt = (i, z) => Math.max(0, topY - raw[i] * k + roller(i * STEP) + 2.5 * (z / HALF) ** 2);
+
+  const mesh = new Mesh([], normalizeStyle({ fill: "#eef3f7" }));
+  const snowA = normalizeStyle({ fill: "#eef3f7" }), snowB = normalizeStyle({ fill: "#e2e9f0" });
+  const rock = normalizeStyle({ fill: "#7d858e" });
+  const zs = [-HALF, -30, -15, 0, 15, 30, HALF];
+  const P = (i, z) => new Point(X0 + i * STEP, heightAt(i, z), z);
+  const rows = raw.length;
+  for (let i = 0; i + 1 < rows; i++) {
+    for (let j = 0; j + 1 < zs.length; j++) {
+      mesh.faces.push({ points: [P(i, zs[j]), P(i, zs[j + 1]), P(i + 1, zs[j + 1]), P(i + 1, zs[j])], style: (i + j) % 2 ? snowA : snowB });
+    }
+    // Rock sides down to the valley floor.
+    for (const z of [-HALF, HALF]) {
+      const a = P(i, z), b = P(i + 1, z);
+      if (a.y > 0.05 || b.y > 0.05) mesh.faces.push({ points: [a, b, new Point(b.x, 0, z), new Point(a.x, 0, z)], style: rock });
+    }
+  }
+  // Front face under the start.
+  mesh.faces.push({ points: [...zs.map((z) => P(0, z)), new Point(X0, 0, HALF), new Point(X0, 0, -HALF)], style: rock });
+  mesh.changed();
+
+  // Orange marker poles down both edges (they show how fast you're going).
+  const poles = new Mesh([], normalizeStyle({ fill: "#ff7a2f" }));
+  for (let i = 4; i < rows; i += 6) {
+    for (const z of [-HALF + 3, HALF - 3]) {
+      const b = P(i, z), w = 0.12, h = 1.8;
+      const c = [[-w, -w], [w, -w], [w, w], [-w, w]].map(([dx, dz]) => new Point(b.x + dx, b.y, b.z + dz));
+      for (let q = 0; q < 4; q++) {
+        const a0 = c[q], a1 = c[(q + 1) % 4];
+        poles.faces.push({ points: [a0, a1, a1.add(Y.scale(h)), a0.add(Y.scale(h))] });
+      }
+    }
+  }
+  poles.changed();
+  return { mesh, poles, top: { position: P(1, 0).add(Y.scale(0.2)), forward: new Point(1, 0, 0) } };
+}
+const HILL = buildSkiHill();
+const hill = scene.add(HILL.mesh);
+scene.add(HILL.poles);
+
 // URL options for testing, e.g. train-test.html?at=330&car=2&paused
 const params = new URLSearchParams(location.search);
 const train = new Train(track, { speed: 28, distance: Number(params.get("at")) || 0 });
