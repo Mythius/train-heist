@@ -61,6 +61,50 @@ THE THEOCRACY FIGHTS BACK
 
 
 =====================================================================
+2b. ART & TECH LOOK
+=====================================================================
+POWER - HYDROGEN FROM WATER
+- Everything runs on hydrogen engines powered by water: trains,
+  ships, drones.
+- Everyone wears a small generator on the back of their suit.
+- The generator gives LIMITED power (a gameplay resource).
+
+THE TRAINS
+- Heavy armoured steel.
+- Sliding doors and hatches.
+- Couplers hook each car to the next.
+- MAGNETIC MONORAIL: the train rides along a single large bar (rail).
+    - Normally it sits ON TOP of the rail.
+    - In turns it tilts to a 45 degree angle.
+    - When the rail goes under a cliff overhang, the train flips and
+      hangs UPSIDE DOWN below the rail.
+- The rail is attached to the SIDES OF MOUNTAINS, not the ground.
+  Trains run along cliff faces with a drop below.
+  (Important for the track network your brother is building.)
+
+TURRETS
+- Rail guns. They look like modern warship cannons.
+
+SUITS & ARMOUR (worn by everyone)
+- Full-body suits, head to toe.
+- Raiders: white. Theocracy: black and grey (same design).
+- Armour and heat suits wrapped in hexagon carbon plating.
+- It isn't real chainmail, but it moves and flows like chainmail.
+- Generator on the back, with a backpack on top of the generator.
+
+HELMET & MASK
+- High-tech helmet.
+- Vision modes: red night vision, infrared, and virtual vision.
+- Virtual vision = the menu and inventory, shown inside the helmet.
+- Full face mask with goggles.
+- The mask controls oxygen and filters out gases.
+
+WEAPONS
+- Guns and swords are connected to the back generator by a cord
+  (they draw power from it).
+
+
+=====================================================================
 3. CORE GAMEPLAY LOOP
 =====================================================================
 THE CORE OF THE GAME IS: PLANNING THE HEIST, THEN ATTACKING THE TRAIN.
@@ -275,6 +319,20 @@ OTHER CREWS
           heists.
  [ ] Q15b. Can you recruit people from rival crews? (still open)
 
+ART & LOOK
+ [x] Q31. ANSWERED: The Theocracy wears black and grey suits (same
+          design). Raiders wear white.
+ [ ] Q31b. Do rival crews look different from your crew? (e.g. a
+          coloured stripe or markings)
+ [x] Q32. ANSWERED: Virtual vision is the menu and inventory, shown
+          inside the helmet.
+ [x] Q33. ANSWERED: Yes, the generator gives limited power.
+ [ ] Q33b. What uses power? (Weapons, armour, oxygen, vision modes?)
+          What happens when it runs out? How do you recharge (water)?
+ [x] Q34. ANSWERED: Normally the train sits ON TOP of the rail. In
+          turns it tilts to 45 degrees. Under cliffs it flips upside
+          down and hangs below the rail.
+
 PROGRESSION
  [x] Q17. What do you spend money on? ANSWERED: upgrades, tools,
           new ships and weapons.
@@ -363,5 +421,19 @@ so we never lose track.)
 2026-12-03 - Rival crews fight the Theocracy and can fight you. They
              rob trains during your heists and try to steal your cargo.
 2026-12-03 - The Theocracy gets stronger/angrier the more you rob.
+2026-12-03 - Art/lore: everything runs on water-powered hydrogen
+             engines. Trains are armoured steel magnetic monorails on
+             a single big rail fixed to mountain sides, with sliding
+             doors, hatches and couplers. Turrets are rail guns that
+             look like warship cannons. Everyone wears white hexagon
+             carbon armour that flows like chainmail, a generator plus
+             backpack, a high-tech helmet (red night vision, infrared,
+             virtual vision) and a full mask that gives oxygen and
+             filters gases. Weapons are corded to the generator.
+2026-12-03 - Suits are full-body. Raiders white; Theocracy black and
+             grey. Virtual vision = in-helmet menu and inventory.
+             Generator power is limited.
+2026-12-03 - Train sits on top of the rail, tilts 45 degrees in turns,
+             and flips upside down to hang under cliff overhangs.
 2026-12-03 - Tech: TypeScript browser game. Extend the custom engine
              in public/3d.js. Bun server with multiplayer rooms.
