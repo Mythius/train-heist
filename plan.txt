@@ -11,7 +11,8 @@ WHO DOES WHAT
   decisions. If something is technically hard or impossible, Claude
   will explain it in plain language and suggest options. You still pick.
 
-STATUS: Planning only. No code yet.
+STATUS: Building. Steps 1 (train) and 2 (ship) done; next is Step 3.
+See section 6 for details.
 
 
 =====================================================================
@@ -260,6 +261,15 @@ BUILD ORDER (small steps, each one playable):
   STATUS (2026-12-03): Train built - public/train.js. Test page:
   /train-test.html (add ?at=360&car=2&paused to jump to the
   upside-down section).
+  STATUS (2026-12-03): Step 2 ship built - public/ship.js. Tiltrotor
+  (V-22 Osprey style), flies like a helicopter, keyboard + mouse.
+  Test page: /ship-test.html. Both test pages share test-world.js.
+  STATUS (2026-12-03): Step 3 part 1 built - public/crew.js. Crew member
+  on foot, first person, magnetic boots: walk the whole train (steps
+  across the couplers, climbs hatches/lockers/turrets), leans and flips
+  with it, can't walk off the side; jumping can carry you off (fall =
+  death). White raider suit model. Test page: /crew-test.html.
+  Next: ramp jump + grapple from the ship, autopilot, doors, cargo, winch.
 
   TRACK FORMAT (how the world's rails and the train fit together):
     A track is a list of points the rail passes through, in order:
@@ -478,5 +488,18 @@ so we never lose track.)
              mounting spot is a ceiling. Support brackets hang off the
              rail's underside so the train never hits them. Rail-gun
              barrels are short (about 4.5 m).
+2026-12-03 - Starter ship: tiltrotor that looks like a V-22 Osprey
+             (two big rotors on tilting wingtip engines, rear ramp).
+             Flies helicopter-like (hover, strafe, climb, with weight).
+             Keyboard + mouse controls. Turns with weight (eases in
+             and out), not instant.
+2026-12-03 - Boarding (Step 3): get from the ship to the train by
+             grapple line (zip down a cable) OR by jumping off the
+             ramp. Magnetic boots keep you on the train's steel even
+             when it leans or flips; hits or jumping can knock you off.
+             Getting into a car: hack the door panel (quiet, slow), cut
+             the hatch (medium), or blow it open (fast, loud, alarms).
+             Cargo: pick up a crate (you move slower), carry it to the
+             roof, hook it to the ship's winch cable and it is pulled up.
 2026-12-03 - Tech: TypeScript browser game. Extend the custom engine
              in public/3d.js. Bun server with multiplayer rooms.

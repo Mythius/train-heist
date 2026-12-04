@@ -784,7 +784,9 @@ const CAR_TYPES = {
     for (const x of [-4.5, 0, 4.5]) b.box(x - 0.4, x + 0.4, 2.2, 2.8, -1.4, 1.4, TC.trim); // saddles
     b.cylX(-6.2, 6.2, 3.95, 0, 1.75, 12, TC.steelTank);
     for (const x of [-4.5, 0, 4.5]) b.cylX(x - 0.15, x + 0.15, 3.95, 0, 1.82, 12, TC.trim); // bands
-    b.box(-5, 5, 5.68, 5.76, -0.45, 0.45, TC.trim);                   // roof walkway
+    b.box(-6.2, 6.2, 5.68, 5.76, -0.45, 0.45, TC.trim);               // roof walkway
+    b.box(6.2, 7.0, 5.0, 5.2, -0.6, 0.6, TC.trim);                    // end catwalks
+    b.box(-7.0, -6.2, 5.0, 5.2, -0.6, 0.6, TC.trim);
     b.box(-0.5, 0.5, 5.7, 6.1, -0.5, 0.5, TC.plate);                  // valve housing
     b.cylY(0, 0, 6.1, 6.35, 0.3, 8, TC.glow);                         // pump port
     b.box(-6.6, -6.2, 2.2, 5.7, -0.3, 0.3, TC.trim);                  // end ladders
