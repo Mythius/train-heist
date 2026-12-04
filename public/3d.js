@@ -1090,11 +1090,25 @@ function parseOBJ(text, materials = {}, options = {}) {
 // depthBias and fixSeams only matter for the canvas renderer and are ignored here.
 // =============================================================================
 
+// Heat-vision palette: cold black/blue → purple → red → orange → yellow-white.
+const _THERMAL_GLSL = `
+vec3 thermalColor(float t) {
+  t = clamp(t, 0.0, 1.0);
+  vec3 c0 = vec3(0.02, 0.02, 0.08), c1 = vec3(0.12, 0.05, 0.45), c2 = vec3(0.65, 0.05, 0.45);
+  vec3 c3 = vec3(0.95, 0.3, 0.05), c4 = vec3(1.0, 0.85, 0.2), c5 = vec3(1.0, 1.0, 0.92);
+  if (t < 0.2) return mix(c0, c1, t / 0.2);
+  if (t < 0.45) return mix(c1, c2, (t - 0.2) / 0.25);
+  if (t < 0.65) return mix(c2, c3, (t - 0.45) / 0.2);
+  if (t < 0.85) return mix(c3, c4, (t - 0.65) / 0.2);
+  return mix(c4, c5, (t - 0.85) / 0.15);
+}`;
+
 const _FACE_VS = `
 attribute vec3 aPos; attribute vec3 aNormal; attribute vec4 aColor; attribute float aMode;
 uniform mat4 uModel, uViewProj; uniform mat3 uNormalMat;
-uniform vec3 uLight; uniform float uAmbient, uShading;
+uniform vec3 uLight; uniform float uAmbient, uShading, uThermal, uHeat;
 varying vec4 vColor; varying float vDepth;
+${_THERMAL_GLSL}
 void main() {
   gl_Position = uViewProj * uModel * vec4(aPos, 1.0);
   vDepth = 1.0 + max(gl_Position.w, 0.0);
@@ -1105,14 +1119,21 @@ void main() {
     k = uAmbient + (1.0 - uAmbient) * d;
   }
   vColor = vec4(aColor.rgb * k, aColor.a);
+  if (uThermal > 0.5) {
+    // Heat vision: colour by how hot the object is; lights (unshaded) run hotter.
+    float t = uHeat + (aMode < 0.5 ? 0.22 : 0.0) + (k - 0.7) * 0.12;
+    vColor = vec4(thermalColor(t), aColor.a);
+  }
 }`;
 
 const _LINE_VS = `
 attribute vec3 aA; attribute vec3 aB; attribute vec3 aParams; attribute vec4 aColor;
-uniform mat4 uModel, uView, uProj; uniform vec2 uViewport; uniform float uNear;
+uniform mat4 uModel, uView, uProj; uniform vec2 uViewport; uniform float uNear, uThermal, uHeat;
 varying vec4 vColor; varying float vDepth;
+${_THERMAL_GLSL}
 void main() {
   vColor = aColor;
+  if (uThermal > 0.5) vColor = vec4(thermalColor(uHeat * 0.85 + 0.05), aColor.a);
   vDepth = 1.0;
   vec4 a = uView * uModel * vec4(aA, 1.0), b = uView * uModel * vec4(aB, 1.0);
   if (a.z > -uNear && b.z > -uNear) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } // behind camera
@@ -1342,11 +1363,15 @@ class WebGLRenderer {
     gl.uniform1f(fp.uniforms.uLogC, logC);
     gl.uniform1f(fp.uniforms.uBias, this.faceBias);
     gl.uniform1f(fp.uniforms.uSlope, 1);
+    // Heat vision (scene.thermal): each mesh is coloured by mesh.heat (0 cold … 1 hot).
+    const thermal = scene.thermal ? 1 : 0;
+    gl.uniform1f(fp.uniforms.uThermal, thermal);
     gl.disable(gl.BLEND);
     gl.enable(gl.POLYGON_OFFSET_FILL);
     for (const m of meshInfo) {
       if (!m.data.triCount) continue;
       gl.uniformMatrix4fv(fp.uniforms.uModel, false, m.model);
+      gl.uniform1f(fp.uniforms.uHeat, m.mesh.heat || 0);
       gl.uniformMatrix3fv(fp.uniforms.uNormalMat, false, m.normal);
       this._bind(fp, m.data.triBuf, layoutF);
       gl.drawArrays(gl.TRIANGLES, 0, m.data.triCount);
@@ -1354,6 +1379,7 @@ class WebGLRenderer {
     if (dyn.tris.length) {
       gl.uniformMatrix4fv(fp.uniforms.uModel, false, identity4);
       gl.uniformMatrix3fv(fp.uniforms.uNormalMat, false, identity3);
+      gl.uniform1f(fp.uniforms.uHeat, scene.dynamicHeat ?? 0.35);
       this._bind(fp, this._upload(dyn.tris), layoutF);
       gl.drawArrays(gl.TRIANGLES, 0, dyn.tris.length / 11);
     }
@@ -1371,14 +1397,17 @@ class WebGLRenderer {
     gl.uniform1f(lp.uniforms.uLogC, logC);
     gl.uniform1f(lp.uniforms.uBias, 0);
     gl.uniform1f(lp.uniforms.uSlope, 0);
+    gl.uniform1f(lp.uniforms.uThermal, thermal);
     for (const m of meshInfo) {
       if (!m.data.lineCount) continue;
       gl.uniformMatrix4fv(lp.uniforms.uModel, false, m.model);
+      gl.uniform1f(lp.uniforms.uHeat, m.mesh.heat || 0);
       this._bind(lp, m.data.lineBuf, layoutL);
       gl.drawArrays(gl.TRIANGLES, 0, m.data.lineCount);
     }
     if (dyn.lines.length) {
       gl.uniformMatrix4fv(lp.uniforms.uModel, false, identity4);
+      gl.uniform1f(lp.uniforms.uHeat, scene.dynamicHeat ?? 0.35);
       this._bind(lp, this._upload(dyn.lines), layoutL);
       gl.drawArrays(gl.TRIANGLES, 0, dyn.lines.length / 13);
     }
@@ -1404,6 +1433,7 @@ class WebGLRenderer {
       const data = [];
       for (const t of trans) WebGLRenderer.pushFace(data, t.face.points, t.normal, t.color, t.mode);
       gl.useProgram(fp.prog);
+      gl.uniform1f(fp.uniforms.uHeat, 0.8); // see-through things: glass, jets
       gl.uniformMatrix4fv(fp.uniforms.uModel, false, identity4);
       gl.uniformMatrix3fv(fp.uniforms.uNormalMat, false, identity3);
       this._bind(fp, this._upload(data), layoutF);

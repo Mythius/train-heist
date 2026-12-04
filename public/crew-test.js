@@ -8,6 +8,8 @@
 
 const carPlatforms = makeCarPlatforms(train);
 const crew = new CrewMember({ platforms: carPlatforms, solid: meshProbe([cliff, ground]), cloth: params.get("cloth") || "halfcape" });
+crew.orbit = true;
+const helmet = new Helmet(scene, canvas);
 crew.addTo(scene);
 const startCar = Math.min(train.cars.length - 1, Number(params.get("car") ?? 2));
 crew.placeOn(carPlatforms[startCar]);
@@ -29,6 +31,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "Space") e.preventDefault();
   if (e.code === "KeyV") crew.view = crew.view === "first" ? "third" : "first";
   if (e.code === "KeyG") crew.fireGrapple();
+  if (e.code === "KeyL" && !e.repeat && crew.view === "first") helmet.cycle();
   if (e.code === "KeyC" && !e.repeat) crew.setCloth(CLOTH_STYLES[(CLOTH_STYLES.indexOf(crew.rig.clothStyle) + 1) % CLOTH_STYLES.length]);
   if (e.code === "KeyF") scene.toggleFullscreen();
 });
@@ -62,6 +65,7 @@ function frame(now) {
   jumpPressed = false;
 
   crew.cameraView(camera);
+  helmet.apply(crew.view === "first" && !crew.dead, dt);
   drawSnow(camera, dt);
   drawGrapple(crew);
   scene.drawFrom(camera);
@@ -82,6 +86,7 @@ function drawGrapple(c) {
 // ---- HUD ----
 function drawHud() {
   const ctx = scene.ctx, W = canvas.width, H = canvas.height;
+  helmet.drawOverlay(ctx, W, H);
   const car = crew.plat && crew.plat.kind === "car" ? train.cars[crew.plat.ci] : null;
   const where = crew.mode === "deck" ? `boots locked on the ${crew.plat.name}${car ? ` (car ${crew.plat.ci + 1} of ${train.cars.length})` : ""}`
     : crew.mode === "zip" ? "on the grapple line" : crew.mode === "air" ? "in the air" : "on the rock";
@@ -97,7 +102,7 @@ function drawHud() {
     `train ${(train.speed * 3.6).toFixed(0)} km/h   car tilt ${tilt.toFixed(0)}°${upsideDown}`,
     `${fps.toFixed(0)} fps   view: ${crew.view} person`,
     `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Right-click/G grapple`,
-    `V view  C cloth (${crew.rig.clothStyle})  F1 back onto the train  Esc leave fullscreen`,
+    `V view  C cloth (${crew.rig.clothStyle})  L lens  F1 back onto the train  Esc leave fullscreen`,
   ];
   lines.forEach((t, i) => ctx.fillText(t, 20, 32 + i * 21));
 

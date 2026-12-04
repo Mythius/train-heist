@@ -137,7 +137,7 @@ class Heist {
       for (const cr of this.crates) {
         if (cr.state !== "placed") continue;
         const v = this.crateWorld(cr).add(cr.plat.up.scale(CRATE.height / 2)).sub(c.eye), d = v.length();
-        if (d < bestD && v.scale(1 / d).dot(c.look) > 0.55) { best = cr; bestD = d; }
+        if (d < bestD && v.scale(1 / d).dot(c.viewLook) > 0.55) { best = cr; bestD = d; }
       }
       out.crate = best;
     }

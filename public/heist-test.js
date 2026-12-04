@@ -21,6 +21,8 @@ const ship = new Ship(spawnShip());
 ship.addTo(scene);
 const carPlatforms = makeCarPlatforms(train);
 const crew = new CrewMember({ platforms: [...carPlatforms, ship.platform], solid, cloth: params.get("cloth") || "halfcape" });
+crew.orbit = true;                 // third person: the mouse moves the camera, not the body
+const helmet = new Helmet(scene, canvas);
 // Boost jump runs on the suit generator (set up after combat exists, below).
 crew.addTo(scene);
 const heist = new Heist({ train, ship, crew, carPlatforms });
@@ -127,6 +129,10 @@ addEventListener("keydown", (e) => {
     else crew.view = crew.view === "first" ? "third" : "first";
   }
   if (e.code === "KeyG" && !piloting) crew.fireGrapple();
+  if (e.code === "KeyL" && !e.repeat) { // helmet lens
+    if (!piloting && crew.view === "first") heist.say(`Lens: ${helmet.cycle().name}`);
+    else heist.say("Lenses work from inside the helmet - zoom all the way in (first person)");
+  }
   if (e.code === "KeyC" && !e.repeat) { // cycle the cloth: scarf → half cape → long cloak
     const next = CLOTH_STYLES[(CLOTH_STYLES.indexOf(crew.rig.clothStyle) + 1) % CLOTH_STYLES.length];
     crew.setCloth(next);
@@ -221,6 +227,7 @@ function frame(now) {
   jumpPressed = false;
   chargePressed = false;
 
+  helmet.apply(!piloting && crew.view === "first" && !crew.dead, dt);
   drawSnow(camera, dt);
   drawGrapple();
   drawBoost();
@@ -253,8 +260,76 @@ function drawGrapple() {
 }
 
 // ---- HUD ----
+// Virtual vision: markers on crates, hatches, enemies and the ship, an
+// inventory panel and a compass — the helmet's menu, drawn over the world.
+function drawVirtual(ctx, W, H) {
+  const cyan = "#5fe8ff", red = "#ff5a4a";
+  const mark = (pos, color, title, sub, size = 1) => {
+    const p = camera.project(pos, W, H);
+    if (!p || p.x < 0 || p.x > W || p.y < 0 || p.y > H) return;
+    const s = Math.max(8, Math.min(46, (700 * size) / Math.max(1, p.depth)));
+    ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      ctx.moveTo(p.x + dx * s, p.y + dy * s * 0.5); ctx.lineTo(p.x + dx * s, p.y + dy * s); ctx.lineTo(p.x + dx * s * 0.5, p.y + dy * s);
+    }
+    ctx.stroke();
+    ctx.fillStyle = color; ctx.font = "11px monospace";
+    ctx.fillText(title, p.x + s + 4, p.y - 2);
+    if (sub) { ctx.globalAlpha = 0.75; ctx.fillText(sub, p.x + s + 4, p.y + 11); ctx.globalAlpha = 1; }
+  };
+  const me = crew.eye, dist = (q) => `${q.sub(me).length().toFixed(0)} m`;
+  for (const cr of heist.crates) {
+    if (cr.state === "placed" || cr.state === "winch") mark(cr.mesh.position, cyan, `CRATE $${cr.value.toLocaleString()}`, dist(cr.mesh.position), 0.6);
+  }
+  for (const car of train.cars) {
+    for (const h of car.hatches) mark(h.mesh.position, h.state === "closed" ? "#ffb43a" : cyan, `HATCH ${h.state.toUpperCase()}`, dist(h.mesh.position), 0.7);
+  }
+  for (const g of combat.guards) if (!g.dead) mark(g.m.position.add(g.m.up.scale(1.0)), red, `GUARD ${Math.max(0, g.health).toFixed(0)}`, dist(g.m.position), 1.2);
+  for (const d of combat.drones) if (!d.dead) mark(d.pos, red, `DRONE ${Math.max(0, d.health).toFixed(0)}`, dist(d.pos), 0.9);
+  for (const tu of combat.turrets) if (!tu.dead) mark(tu.t.mesh.position, combat.active ? red : "#ffb43a", "RAIL GUN", dist(tu.t.mesh.position), 2);
+  mark(ship.position, cyan, "YOUR SHIP", `${dist(ship.position)}  ramp ${ship.rampOpen >= 1 ? "open" : "shut"}`, 4);
+
+  // Inventory panel (right).
+  const S = combat.specs, x = W - 250, rows = [
+    ["INVENTORY", ""],
+    ["Rifle cell", combat.reloading > 0 ? "reloading" : `${combat.ammo}/${S.rifle.cell}`],
+    ["Generator", `${combat.power.toFixed(0)}%`],
+    ["Suit", `${combat.crewHealth.toFixed(0)}%`],
+    ["Grapple", crew.grapple ? "out" : crew.carrying ? "hands full" : "ready"],
+    ["Boost", combat.power >= crew.specs.boostCost ? "ready" : "low power"],
+    ["Carrying", crew.carrying ? `crate $${crew.carrying.value.toLocaleString()}` : "-"],
+    ["Loot aboard", `$${heist.loot.toLocaleString()} (${heist.stowed})`],
+    ["Status", heist.alarm ? "ALARM" : `quiet (noise ${heist.noise.toFixed(0)}%)`],
+  ];
+  ctx.fillStyle = "rgba(5,20,28,0.55)"; ctx.fillRect(x - 12, 100, 242, rows.length * 20 + 16);
+  ctx.strokeStyle = "rgba(95,232,255,0.6)"; ctx.strokeRect(x - 12, 100, 242, rows.length * 20 + 16);
+  rows.forEach(([k, v], i) => {
+    ctx.fillStyle = i === 0 ? cyan : "#cfeff7"; ctx.font = i === 0 ? "bold 12px monospace" : "12px monospace";
+    ctx.fillText(k, x, 120 + i * 20);
+    ctx.fillStyle = v === "ALARM" ? red : cyan; ctx.fillText(v, x + 120, 120 + i * 20);
+  });
+
+  // Compass (top).
+  const h = crew.heading, yaw = ((Math.atan2(h.x, -h.z) / DEG) + 360) % 360;
+  const cw = 360, cx = W / 2, cy = H - 122;
+  ctx.fillStyle = "rgba(5,20,28,0.45)"; ctx.fillRect(cx - cw / 2, cy - 4, cw, 22);
+  ctx.font = "11px monospace";
+  for (let a = 0; a < 360; a += 15) {
+    const d = ((a - yaw + 540) % 360) - 180;
+    if (Math.abs(d) > 60) continue;
+    const px = cx + (d / 60) * (cw / 2);
+    const lbl = { 0: "N", 90: "E", 180: "S", 270: "W" }[a];
+    ctx.fillStyle = lbl ? cyan : "rgba(95,232,255,0.5)";
+    if (lbl) ctx.fillText(lbl, px - 3, cy + 13); else ctx.fillRect(px, cy + 2, 1, a % 45 ? 5 : 9);
+  }
+  ctx.fillStyle = cyan; ctx.fillRect(cx - 1, cy - 6, 2, 8);
+}
+
 function drawHud() {
   const ctx = scene.ctx, W = canvas.width, H = canvas.height;
+  helmet.drawOverlay(ctx, W, H);
+  if (helmet.active && helmet.lens.id === "virtual") drawVirtual(ctx, W, H);
   const lines = [];
   const near = nearestCar(piloting ? ship.position : crew.position);
   const nearCar = train.cars[near.ci];
@@ -266,7 +341,7 @@ function drawHud() {
       `Train ${near.d.toFixed(0)} m away   closing ${(closing * 3.6).toFixed(0)} km/h`,
       `Mouse turn/look  Hold right-click: look around  Wheel zoom  W/S fwd/back  A/D slide  Space/Shift up/down  Q boost`,
       `E  leave the controls (autopilot holds this spot, ramp opens)`,
-      `V view  C cloth  F1 restart  Esc leave fullscreen`,
+      `V view  C cloth  L lens  F1 restart  Esc leave fullscreen`,
     );
   } else {
     const where = crew.dead ? "dead" : crew.mode === "deck" ? (crew.plat.kind === "inside" ? crew.plat.name : `on the ${crew.plat.name}`)
@@ -278,7 +353,7 @@ function drawHud() {
       `Autopilot: ${ap} (${err.toFixed(1)} m off)   ramp ${ship.rampOpen >= 1 ? "open" : ship.rampOpen <= 0 ? "shut" : "moving"}`,
       `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Left-click shoot  R reload  Right-click/G grapple`,
       nearCockpit() ? `E  take the controls` : `Walk to the front of the cabin and press E to fly`,
-      `V view  C cloth  F1 restart  Esc leave fullscreen`,
+      `V view  C cloth  L lens  F1 restart  Esc leave fullscreen`,
     );
   }
   lines.push(`Loot aboard: $${heist.loot.toLocaleString()} (${heist.stowed} crates)   ` +

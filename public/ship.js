@@ -236,6 +236,10 @@ class Ship {
     this.nacelles = [buildNacelle(), buildNacelle()];
     this.rotors = [buildRotor(), buildRotor()];
     this.ramp = buildRamp();
+    // Heat vision: warm cabin, hot engines, cool rotor blades.
+    this.body.heat = 0.4; this.cockpit.heat = 0.45; this.ramp.heat = 0.3;
+    for (const n of this.nacelles) n.heat = 0.75;
+    for (const r of this.rotors) r.heat = 0.2;
     this.platform = makeShipPlatform(this);
     this.place();
   }

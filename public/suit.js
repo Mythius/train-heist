@@ -450,6 +450,10 @@ class SuitRig {
     this.scarfWrap = buildScarfWrap(c);
     this.cloth = new SuitCloth(c.cloth);
     this.cloth.setStyle(cloth);
+    // Heat vision: people are hot, the generator's glow hottest; cloth and rifle cooler.
+    for (const m of [this.pelvis, this.torso, this.head, ...this.upperArm, ...this.forearm, ...this.thigh, ...this.shin, ...this.boot]) m.heat = 0.78;
+    this.rifle.heat = 0.5; this.cloth.mesh.heat = 0.5; this.scarfWrap.heat = 0.55;
+    for (const f of this.flame) f.heat = 1;
     // Power cord from the generator to the rifle: a chain of line segments.
     this._cordPts = Array.from({ length: 9 }, () => new Point(0, 0, 0));
     this.cord = new Mesh(this._cordPts.slice(1).map((p, i) => ({ points: [this._cordPts[i], p] })),

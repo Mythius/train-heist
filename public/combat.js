@@ -139,6 +139,7 @@ class Combat {
   _spawnDrone() {
     const eng = this.train.cars[0];
     const mesh = buildDroneMesh();
+    mesh.heat = 0.62;
     if (this.scene) this.scene.add(mesh);
     const pos = eng.position.add(eng.up.scale(6)).add(new Point((Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 4));
     this.drones.push({ mesh, pos, vel: eng.forward.scale(this.train.speed).add(new Point(0, 8, 0)), health: this.specs.drone.health, cooldown: 2 + Math.random(), orbit: Math.random() * 6.28, dead: false, deadTime: 0 });
@@ -403,26 +404,31 @@ class Combat {
     const dip = this.reloading > 0 ? Math.sin(Math.PI * (1 - this.reloading / sp.reloadTime)) * 0.25 : 0;
     setMeshFrame(this.rifle, gunPos.sub(c.look.scale(recoil)).sub(c.up.scale(dip)), c.look, c.up);
     if (firing && this.ammo <= 0) this.reload(); // empty: reload by itself
+    if (firing && !c.carrying) c.aimLock = Math.max(c.aimLock || 0, 0.8); // third person: turn to face the aim
     if (!firing || this._fireCooldown > 0 || this.reloading > 0 || this.ammo <= 0 || this.power < sp.power || c.carrying) return;
     this.ammo--;
     this._fireCooldown = sp.interval;
     this.power -= sp.power;
 
-    const dir = spreadDir(c.look, sp.spread), end = eye.add(dir.scale(sp.range));
+    // Shoot along the crosshair (the camera's line in third person).
+    const ray = c.aimRay ? c.aimRay() : { o: eye, d: c.look };
+    const dir = spreadDir(ray.d, sp.spread), end = ray.o.add(dir.scale(sp.range));
     let hitT = null, hit = null;
     const consider = (t, what) => { if (t != null && (hitT == null || t < hitT)) { hitT = t; hit = what; } };
     for (const g of this.guards) {
       if (g.dead) continue;
-      consider(segSphere(eye, end, g.m.position.add(g.m.up.scale(1.0)), 0.45), { g, dmg: sp.damage });
-      consider(segSphere(eye, end, g.m.position.add(g.m.up.scale(1.65)), 0.3), { g, dmg: sp.damage * 2 }); // headshot
+      consider(segSphere(ray.o, end, g.m.position.add(g.m.up.scale(1.0)), 0.45), { g, dmg: sp.damage });
+      consider(segSphere(ray.o, end, g.m.position.add(g.m.up.scale(1.65)), 0.3), { g, dmg: sp.damage * 2 }); // headshot
     }
-    for (const d of this.drones) if (!d.dead) consider(segSphere(eye, end, d.pos, 0.9), { d });
-    for (const tu of this.turrets) if (!tu.dead) consider(segSphere(eye, end, this._turretPos(tu).add(tu.car.up.scale(1.3 * tu.t.scale)), 2.2 * tu.t.scale), { tu });
-    consider(this._hitCars(eye, end), { train: true });
-    if (this.solid) { const r = this.solid(eye, dir, sp.range); if (r != null) consider(r / sp.range, { rock: true }); }
+    for (const d of this.drones) if (!d.dead) consider(segSphere(ray.o, end, d.pos, 0.9), { d });
+    for (const tu of this.turrets) if (!tu.dead) consider(segSphere(ray.o, end, this._turretPos(tu).add(tu.car.up.scale(1.3 * tu.t.scale)), 2.2 * tu.t.scale), { tu });
+    consider(this._hitCars(ray.o, end), { train: true });
+    if (this.solid) { const r = this.solid(ray.o, dir, sp.range); if (r != null) consider(r / sp.range, { rock: true }); }
 
-    const at = hitT == null ? end : eye.add(dir.scale(sp.range * hitT));
-    this.tracers.push({ a: gunPos.add(c.look.scale(0.6)), b: at, t: 0 });
+    const at = hitT == null ? end : ray.o.add(dir.scale(sp.range * hitT));
+    const rf = c.view === "third" && c.rig && c.rig.rifleFrame;
+    const muzzle = rf ? rf.o.add(rf.F.scale(0.55)) : gunPos.add(c.look.scale(0.6));
+    this.tracers.push({ a: muzzle, b: at, t: 0 });
     if (hitT != null) this.sparks.push({ pos: at, t: 0 });
     if (!hit || hit.rock) return;
     if (!this.heist.alarm) { this.heist.alarm = true; this.heist.noise = 100; this.heist.say("Shots fired — the alarm is going off!"); }

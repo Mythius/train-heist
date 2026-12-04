@@ -845,6 +845,8 @@ class Train {
       const make = CAR_TYPES[type];
       if (!make) throw new Error(`Unknown car type "${type}". Known: ${Object.keys(CAR_TYPES).join(", ")}`);
       const def = make();
+      // Heat vision: the engine (hydrogen burners) runs hot; cargo cars are cold steel.
+      def.mesh.heat = { engine: 0.55, gun: 0.25, tanker: 0.08, cargo: 0.12 }[type] ?? 0.15;
       return {
         type,
         length: def.length,
@@ -852,6 +854,7 @@ class Train {
         turrets: def.turrets.map((t) => {
           const mesh = buildTurretMesh();
           mesh.scale.set(t.scale, t.scale, t.scale);
+          mesh.heat = 0.32;
           return { ...t, mesh, yaw: 0 };
         }),
         // Roof hatches: state "closed" | "open" | "blown"; open = 0..1 how far slid.

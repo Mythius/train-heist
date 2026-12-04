@@ -191,7 +191,13 @@ class CrewMember {
     this.velocity = new Point(0, 0, 0);   // world (air / ground / zip)
     this.look = new Point(1, 0, 0);       // where the eyes point, world
     this.up = new Point(0, 1, 0);         // which way is "up" for the body (smoothed)
-    this.view = "first";                  // "first" or "third"
+    this._view = "first";                 // "first" or "third" (see the view setter)
+    // Orbit camera (player only): in third person the mouse moves the camera
+    // (camLook) on its own; the body turns to face where you walk, and to
+    // face the camera's aim while aimLock > 0 (shooting, grappling).
+    this.orbit = false;
+    this.camLook = new Point(1, 0, 0);
+    this.aimLock = 0;
     this.dead = false;
     this.lastLanding = 0;                 // m/s of the last landing on rock
     // Deck state: the platform under the boots and where on it.
@@ -206,12 +212,24 @@ class CrewMember {
   addTo(scene) { this.rig.addTo(scene); this._syncMesh(); }
   setCloth(style) { this.rig.setCloth(style); }
 
+  get view() { return this._view; }
+  set view(v) {
+    if (v === this._view) return;
+    if (this.orbit && v === "first") this.look = this.camLook;   // keep looking where the camera was
+    if (v === "third") this.camLook = this.look;
+    this._view = v;
+  }
+  /** Where the player is looking: the camera in orbit third person, else the eyes. */
+  get viewLook() { return this.orbit && this._view === "third" ? this.camLook : this.look; }
+  set viewLook(v) { if (this.orbit && this._view === "third") this.camLook = v; else this.look = v; }
+
   /** Lock the boots onto `plat` at local (x, z). Look along it unless `look` is given. */
   placeOn(plat, x = 0, z = 0, look = null) {
     this.mode = "deck"; this.dead = false; this._blend = null; this.grapple = null;
     this.plat = plat; this.x = x; this.z = z;
     this.foot = plat.deck(x, z) ?? 0;
     this.look = (look || plat.forward).normalize();
+    this.camLook = this.look;
     if (!look) this.up = plat.up;
     this._frame = { F: plat.forward, U: plat.up };
     this.position = frameWorld(plat, x, this.foot, z);
@@ -222,12 +240,26 @@ class CrewMember {
   /** Turn the head: yaw degrees (+ = left) and pitch degrees (+ = up). */
   turnHead(yawDeg, pitchDeg) {
     const U = this.up;
-    let L = rotateAroundAxis(this.look, U, yawDeg);
+    let L = rotateAroundAxis(this.viewLook, U, yawDeg);
     const R = L.cross(U).normalize();
     const L2 = rotateAroundAxis(L, R, pitchDeg);
     const elev = Math.asin(Math.max(-1, Math.min(1, L2.dot(U)))) / DEG;
     if (Math.abs(elev) < 85) L = L2;
-    this.look = L.normalize();
+    this.viewLook = L.normalize();
+  }
+
+  /** Orbit third person: turn the body toward the walking direction, or to the aim. */
+  _faceBody(dt, mv) {
+    if (!(this.orbit && this._view === "third")) return;
+    if (this.aimLock > 0) { this.aimLock -= dt; this.look = this.camLook; return; }
+    const U = this.up;
+    const flat = (v) => v.sub(U.scale(v.dot(U)));
+    if (mv && flat(mv).length() > 0.1) {
+      const want = flat(mv).normalize(), cur = flat(this.look).normalize();
+      this.look = cur.add(want.sub(cur).scale(1 - Math.exp(-10 * dt))).normalize();
+    } else {
+      this.look = flat(this.look).length() > 1e-3 ? flat(this.look).normalize() : this.look; // level the head
+    }
   }
 
   /** Flat heading (look with the body-up part removed). */
@@ -256,14 +288,18 @@ class CrewMember {
     let p = this.plat;
 
     // The platform turned / leaned / flipped since last frame: carry our view with it.
-    if (this._frame) this.look = carryVector(this.look, this._frame.F, this._frame.U, p.forward, p.up).normalize();
+    if (this._frame) {
+      this.look = carryVector(this.look, this._frame.F, this._frame.U, p.forward, p.up).normalize();
+      this.camLook = carryVector(this.camLook, this._frame.F, this._frame.U, p.forward, p.up).normalize();
+    }
     this.up = this.up.add(p.up.sub(this.up).scale(1 - Math.exp(-12 * dt))).normalize();
 
     // Walk in the platform's own x/z.
     const U = p.up, F = p.forward, S = F.cross(U);
-    const h = this.look.sub(U.scale(this.look.dot(U))).normalize();
+    const VL = this.viewLook, h = VL.sub(U.scale(VL.dot(U))).normalize();
     let mv = h.scale(forward).add(h.cross(U).scale(strafe));
     if (mv.length() > 1) mv = mv.normalize();
+    this._faceBody(dt, mv);
     const speed = this.carrying ? sp.carrySpeed : run ? sp.runSpeed : sp.walkSpeed;
     const dx = mv.dot(F) * speed * dt, dz = mv.dot(S) * speed * dt;
     const can = (x, z) => {
@@ -326,9 +362,11 @@ class CrewMember {
     const sp = this.specs;
     this._airTime = (this._airTime || 0) + dt;
     this.up = this.up.add(new Point(0, 1, 0).sub(this.up).scale(1 - Math.exp(-3 * dt))).normalize();
-    const h = this.heading;
+    const VL = this.viewLook, hv = VL.sub(this.up.scale(VL.dot(this.up)));
+    const h = hv.length() > 1e-4 ? hv.normalize() : this.heading;
     let mv = h.scale(forward).add(h.cross(this.up).scale(strafe));
     if (mv.length() > 1) mv = mv.normalize();
+    this._faceBody(dt, mv);
 
     if (this.mode === "ground") {
       const speed = this.carrying ? sp.carrySpeed : run ? sp.runSpeed : sp.walkSpeed;
@@ -402,7 +440,7 @@ class CrewMember {
    * it would hit but can't hold, e.g. the ship with its ramp shut), or null.
    */
   aim() {
-    const sp = this.specs, eye = this.eye, L = this.look;
+    const sp = this.specs, ray = this.aimRay(), eye = ray.o, L = ray.d;
     let best = null;
     for (const p of this.platforms) {
       if (p === this.plat || !p.bounds) continue;
@@ -422,9 +460,11 @@ class CrewMember {
     if (this.grapple) { this.releaseGrapple(); return; }
     if (this.carrying) return; // hands full
     const best = this.aim();
+    this.aimLock = Math.max(this.aimLock, 0.6); // turn to face where the line goes
     if (!best || !best.spot) {
       // Nothing to hook (or the ship's ramp is shut): the line flies out and reels back.
-      const end = this.eye.add(this.look.scale(best ? best.t : this.specs.grappleRange));
+      const ray = this.aimRay();
+      const end = ray.o.add(ray.d.scale(best ? best.t : this.specs.grappleRange));
       this.grapple = { state: "miss", end, reach: 0, back: false };
       return;
     }
@@ -490,14 +530,28 @@ class CrewMember {
     this.position = this.position.add(this.velocity.scale(dt));
   }
 
+  /**
+   * The line the crosshair is on: { o, d }. In third person that's the camera's
+   * line (starting level with the character, so nothing behind you counts).
+   */
+  aimRay() {
+    const eye = this.eye;
+    if (this._view !== "third") return { o: eye, d: this.look };
+    const L = this.viewLook, dist = this.camDist || 5;
+    const back = eye.sub(L.scale(dist)).add(this.up.scale(0.5 + 0.14 * dist));
+    const d = eye.add(L.scale(3)).sub(back).normalize();
+    return { o: back.add(d.scale(eye.sub(back).dot(d))), d };
+  }
+
   // ------------------------------------------------------------------ views
   /** Aim a FreeCamera from the eyes (or from behind, in third person). */
   cameraView(camera) {
     const eye = this.eye;
     if (this.view === "third") {
       const d = this.camDist || 5;
-      const back = eye.sub(this.look.scale(d)).add(this.up.scale(0.5 + 0.14 * d));
-      camera.setFrame(back, eye.add(this.look.scale(3)).sub(back).normalize(), this.up);
+      const L = this.viewLook;
+      const back = eye.sub(L.scale(d)).add(this.up.scale(0.5 + 0.14 * d));
+      camera.setFrame(back, eye.add(L.scale(3)).sub(back).normalize(), this.up);
     } else {
       camera.setFrame(eye, this.look, this.up);
     }
