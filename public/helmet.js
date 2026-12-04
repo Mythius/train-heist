@@ -73,7 +73,7 @@ class Helmet {
       this._drawGrain(ctx, W, H, "rgba(255,120,100,0.22)");
     } else if (L.id === "thermal") {
       // Temperature scale (bottom right).
-      const x = W - 260, y = H - 46, w = 220;
+      const x = W - 330, y = H - 60, w = 220;
       const g = ctx.createLinearGradient(x, 0, x + w, 0);
       [["#05050f", 0], ["#1f0d73", 0.2], ["#a60d73", 0.45], ["#f24d0d", 0.65], ["#ffd933", 0.85], ["#ffffeb", 1]]
         .forEach(([c, s]) => g.addColorStop(s, c));
@@ -100,10 +100,21 @@ class Helmet {
     g.addColorStop(1, "rgba(5,8,12,0.85)");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
-    // Visor edge: dark rounded rim hugging the corners.
-    ctx.strokeStyle = "rgba(12,15,20,0.9)"; ctx.lineWidth = 26;
-    const r = Math.min(W, H) * 0.22;
-    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-6, -6, W + 12, H + 12, r) : ctx.rect(-6, -6, W + 12, H + 12); ctx.stroke();
+    // Visor edge: solid black outside the rounded visor (the corners), and a
+    // dark rim along its edge.
+    const r = Math.min(W, H) * 0.22, m = 7;
+    const visor = () => {
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(m, m, W - 2 * m, H - 2 * m, r);
+      else ctx.rect(m, m, W - 2 * m, H - 2 * m);
+    };
+    visor();
+    ctx.rect(0, 0, W, H);
+    ctx.fillStyle = "#000";
+    ctx.fill("evenodd");
+    visor();
+    ctx.strokeStyle = "rgba(12,15,20,0.95)"; ctx.lineWidth = 12;
+    ctx.stroke();
 
     // Lens name (top centre) and the switch flash.
     const label = `◉ ${L.name.toUpperCase()}   ·   L: next lens`;
