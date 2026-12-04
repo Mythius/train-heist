@@ -21,6 +21,7 @@
 const CREW_SPECS = {
   walkSpeed: 4.2,     // m/s relative to what you stand on
   runSpeed: 7.5,      // holding Shift
+  carrySpeed: 2.6,    // carrying a crate (no running)
   jumpSpeed: 5.2,     // m/s upward (≈ 1.4 m high jump)
   gravity: 9.8,
   airDrag: 0.15,      // how fast the air slows you once you leave the train (per second)
@@ -131,6 +132,7 @@ function carryVector(v, F0, U0, F1, U1) {
 //   bounds {x0,x1,y0,y1,z}    box a grapple line can hook onto (local)
 //   landingSpot(hitLocal)     where a grapple line pulls you to → {x, z}, or null
 //   canExit(x, z)             true where you may step off the edge (ramp end)
+//   noJump                    (optional) true inside cars: no room to jump
 //   front / back / mid        (train cars) neighbours, and where the gap's middle is
 // The ship's platform is made in ship.js.
 // -----------------------------------------------------------------------------
@@ -236,6 +238,7 @@ class CrewMember {
     this._frame = null;                   // its last frame, to carry the look along
     this._blend = null;                   // camera smoothing when stepping between cars
     this.grapple = null;
+    this.carrying = null;                 // a crate in your arms (heist.js)
     this.mesh = buildSuitMesh(colors);
   }
 
@@ -297,7 +300,7 @@ class CrewMember {
     const h = this.look.sub(U.scale(this.look.dot(U))).normalize();
     let mv = h.scale(forward).add(h.cross(U).scale(strafe));
     if (mv.length() > 1) mv = mv.normalize();
-    const speed = run ? sp.runSpeed : sp.walkSpeed;
+    const speed = this.carrying ? sp.carrySpeed : run ? sp.runSpeed : sp.walkSpeed;
     const dx = mv.dot(F) * speed * dt, dz = mv.dot(S) * speed * dt;
     const can = (x, z) => {
       const hh = p.deck(x, z);
@@ -327,7 +330,7 @@ class CrewMember {
     }
 
     // Jump: leave with the platform's speed, plus the jump and how we were walking.
-    if (jump) this._leave(p, mv.scale(speed).add(p.up.scale(sp.jumpSpeed)));
+    if (jump && !p.noJump) this._leave(p, mv.scale(speed).add(p.up.scale(sp.jumpSpeed * (this.carrying ? 0.7 : 1))));
   }
 
   _leave(p, extra) {
@@ -360,7 +363,7 @@ class CrewMember {
     if (mv.length() > 1) mv = mv.normalize();
 
     if (this.mode === "ground") {
-      const speed = run ? sp.runSpeed : sp.walkSpeed;
+      const speed = this.carrying ? sp.carrySpeed : run ? sp.runSpeed : sp.walkSpeed;
       this.velocity = new Point(mv.x * speed, this.velocity.y, mv.z * speed);
       if (jump) { this.velocity = this.velocity.add(new Point(0, sp.jumpSpeed, 0)); this.mode = "air"; this._airTime = 0; }
     } else {
@@ -375,7 +378,9 @@ class CrewMember {
     // Landing on a platform: boots lock on.
     if (this.mode === "air" && this._airTime > 0.15) {
       for (const p of this.platforms) {
-        const l = frameLocal(p, next), b = p.bounds;
+        const b = p.bounds;
+        if (!b) continue; // insides of cars: you only get in through a hatch
+        const l = frameLocal(p, next);
         if (l.x < b.x0 - CAR_GAP || l.x > b.x1 + CAR_GAP) continue;
         const d = p.deck(l.x, l.z);
         if (d == null) continue;
@@ -424,7 +429,7 @@ class CrewMember {
     const sp = this.specs, eye = this.eye, L = this.look;
     let best = null;
     for (const p of this.platforms) {
-      if (p === this.plat) continue;
+      if (p === this.plat || !p.bounds) continue;
       const o = frameLocal(p, eye), S = p.forward.cross(p.up);
       const d = { x: L.dot(p.forward), y: L.dot(p.up), z: L.dot(S) };
       const t = rayBounds(o, d, p.bounds);
@@ -439,6 +444,7 @@ class CrewMember {
   /** Fire the grapple where you're looking — or let go if one is out. */
   fireGrapple() {
     if (this.grapple) { this.releaseGrapple(); return; }
+    if (this.carrying) return; // hands full
     const best = this.aim();
     if (!best || !best.spot) {
       // Nothing to hook (or the ship's ramp is shut): the line flies out and reels back.

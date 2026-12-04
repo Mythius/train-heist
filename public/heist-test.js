@@ -2,7 +2,9 @@
 // heist-test.js — the boarding loop (open /heist-test.html):
 //   fly up beside the train → E: leave the controls (autopilot holds the spot,
 //   ramp opens) → walk off the ramp or grapple down → walk the train →
-//   grapple back onto the ramp → E at the front of the cabin: fly again.
+//   open a cargo-car hatch (1 hack / 2 cut / 3 charge) → drop in → E grab a
+//   crate → climb out → E hook it to the ship's winch → grapple back onto the
+//   ramp → E at the front of the cabin: fly again.
 // World: test-world.js. Click to grab the mouse.
 // =============================================================================
 
@@ -20,6 +22,8 @@ ship.addTo(scene);
 const carPlatforms = makeCarPlatforms(train);
 const crew = new CrewMember({ platforms: [...carPlatforms, ship.platform], solid });
 crew.addTo(scene);
+const heist = new Heist({ train, ship, crew, carPlatforms });
+heist.addTo(scene);
 const camera = new FreeCamera();
 
 let piloting = true;      // you're in the pilot's seat (else: on foot, autopilot flies)
@@ -76,15 +80,6 @@ function takeControls() {
 }
 const nearCockpit = () => crew.mode === "deck" && crew.plat === ship.platform && crew.x > 2.5;
 
-function restart() {
-  const s = spawnShip();
-  ship.position = s.position; ship.yaw = s.yaw; ship.velocity = new Point(0, 0, 0);
-  ship._yawRate = 0; ship._pendingYaw = 0; ship._stick = { forward: 0, strafe: 0, lift: 0 };
-  ship.rampOpen = 0; ship.rampTarget = 0;
-  takeControls();
-  crew.dead = false; crew.grapple = null;
-}
-
 // ?onfoot: start in the cabin, the ship already holding beside the cargo car.
 if (params.has("onfoot")) {
   const c = train.cars[2], Ff = flat(c.forward), out = Ff.cross(new Point(0, 1, 0)).scale(side === "left" ? 1 : -1);
@@ -99,21 +94,22 @@ if (params.has("onfoot")) {
 
 // ---- input ----
 const keys = {};
-let mouseTurn = 0, jumpPressed = false;
+let mouseTurn = 0, jumpPressed = false, chargePressed = false;
 addEventListener("keydown", (e) => {
   if (!keys[e.code] && e.code === "Space") jumpPressed = true;
   keys[e.code] = true;
   if (e.code === "Space") e.preventDefault();
-  if (e.code === "KeyE") {
+  if (e.code === "KeyE" && !e.repeat) {
     if (piloting) leaveControls();
-    else if (nearCockpit()) takeControls();
+    else if (!heist.interact() && nearCockpit() && !crew.carrying) takeControls();
   }
+  if (e.code === "Digit3" && !e.repeat) chargePressed = true;
   if (e.code === "KeyV") {
     if (piloting) ship.setView(ship.view === "cockpit" ? "chase" : "cockpit");
     else crew.view = crew.view === "first" ? "third" : "first";
   }
   if (e.code === "KeyG" && !piloting) crew.fireGrapple();
-  if (e.code === "KeyR") restart();
+  if (e.code === "KeyR") location.reload(); // start the whole heist again
   if (e.code === "KeyF") scene.toggleFullscreen();
 });
 addEventListener("keyup", (e) => { keys[e.code] = false; });
@@ -153,19 +149,27 @@ function frame(now) {
     ship.cameraView(camera);
   } else {
     ship.autopilot(dt, holdTarget(), collide);
+  }
+  heist.winchDown = !piloting;
+  const usedJump = heist.update(dt, piloting ? {} : {
+    hack: k("Digit1"), cut: k("Digit2"), charge: chargePressed, jump: jumpPressed,
+  });
+  if (!piloting) {
     crew.update(dt, {
       forward: k("KeyW") - k("KeyS"),
       strafe: k("KeyD") - k("KeyA"),
       run: k("ShiftLeft") || k("ShiftRight"),
-      jump: jumpPressed ? 1 : 0,
+      jump: jumpPressed && !usedJump ? 1 : 0,
     });
     crew.cameraView(camera);
   }
   mouseTurn = 0;
   jumpPressed = false;
+  chargePressed = false;
 
   drawSnow(camera, dt);
   drawGrapple();
+  heist.draw(scene);
   scene.drawFrom(camera);
   drawHud();
   requestAnimationFrame(frame);
@@ -197,7 +201,7 @@ function drawHud() {
       `V view  R restart  F fullscreen`,
     );
   } else {
-    const where = crew.dead ? "dead" : crew.mode === "deck" ? `on the ${crew.plat.name}`
+    const where = crew.dead ? "dead" : crew.mode === "deck" ? (crew.plat.kind === "inside" ? crew.plat.name : `on the ${crew.plat.name}`)
       : crew.mode === "zip" ? "on the grapple line" : crew.mode === "air" ? "in the air" : "on the rock";
     const ap = hold.fixed ? "hovering here" : `holding beside the ${train.cars[hold.ci].type} car`;
     const err = holdTarget().position.sub(ship.position).length();
@@ -209,6 +213,8 @@ function drawHud() {
       `V view  R restart  F fullscreen`,
     );
   }
+  lines.push(`Loot aboard: $${heist.loot.toLocaleString()} (${heist.stowed} crates)   ` +
+    (heist.alarm ? "ALARM!" : `noise ${heist.noise.toFixed(0)}%`));
   ctx.font = "14px monospace";
   ctx.fillStyle = "rgba(10,14,20,0.55)";
   ctx.fillRect(10, 10, 600, 32 + lines.length * 21 - 10);
@@ -240,6 +246,47 @@ function drawHud() {
   ctx.moveTo(W / 2, H / 2 - 8); ctx.lineTo(W / 2, H / 2 + 8);
   ctx.stroke();
   if (hint) { ctx.fillStyle = color; ctx.fillText(hint, W / 2 + 14, H / 2 + 20); }
+
+  // Noise meter (top right).
+  const mw = 220, mx = W - mw - 20, my = 20;
+  ctx.fillStyle = "rgba(10,14,20,0.55)"; ctx.fillRect(mx - 10, my - 10, mw + 20, 46);
+  ctx.fillStyle = "#2a3038"; ctx.fillRect(mx, my + 14, mw, 10);
+  ctx.fillStyle = heist.alarm ? (Math.floor(performance.now() / 300) % 2 ? "#ff4a3a" : "#ff8a7a") : heist.noise > 50 ? "#ffb43a" : "#5fe8ff";
+  ctx.fillRect(mx, my + 14, mw * heist.noise / 100, 10);
+  ctx.fillStyle = "#e8f6ff"; ctx.font = "13px monospace";
+  ctx.fillText(heist.alarm ? "ALARM — THE THEOCRACY KNOWS" : "Noise", mx, my + 8);
+
+  // What you can do here + progress bar + messages (bottom centre).
+  if (!piloting && !crew.dead) {
+    const pr = heist.prompts();
+    ctx.textAlign = "center"; ctx.font = "16px sans-serif";
+    pr.lines.forEach((t, i) => {
+      const y = H - 70 - (pr.lines.length - 1 - i) * 26;
+      const tw = ctx.measureText(t).width;
+      ctx.fillStyle = "rgba(10,14,20,0.6)"; ctx.fillRect(W / 2 - tw / 2 - 10, y - 18, tw + 20, 24);
+      ctx.fillStyle = "#e8f6ff"; ctx.fillText(t, W / 2, y);
+    });
+    if (pr.progress) {
+      const bw = 260, bx = W / 2 - bw / 2, by = H / 2 + 40;
+      ctx.fillStyle = "rgba(10,14,20,0.6)"; ctx.fillRect(bx - 8, by - 24, bw + 16, 44);
+      ctx.fillStyle = "#2a3038"; ctx.fillRect(bx, by, bw, 10);
+      ctx.fillStyle = pr.progress.danger ? "#ff4a3a" : "#5fe8ff"; ctx.fillRect(bx, by, bw * Math.min(1, pr.progress.frac), 10);
+      ctx.fillStyle = "#e8f6ff"; ctx.font = "14px sans-serif"; ctx.fillText(pr.progress.label, W / 2, by - 8);
+    }
+    ctx.textAlign = "left";
+  }
+  heist.messages.forEach((m, i) => {
+    ctx.font = "700 18px sans-serif"; ctx.textAlign = "center";
+    ctx.fillStyle = `rgba(255,214,140,${Math.min(1, m.t).toFixed(2)})`;
+    ctx.fillText(m.text, W / 2, 150 + i * 28);
+    ctx.textAlign = "left";
+  });
+  // Blast flash.
+  for (const b of heist.blasts) {
+    const near = Math.max(0, 1 - b.pos.sub(camera.position).length() / 60);
+    const a = Math.max(0, 0.6 - b.t * 2) * near;
+    if (a > 0) { ctx.fillStyle = `rgba(255,240,210,${a.toFixed(2)})`; ctx.fillRect(0, 0, W, H); }
+  }
 
   const banner = (title, sub) => {
     ctx.fillStyle = "rgba(10,16,26,0.7)";

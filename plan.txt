@@ -275,7 +275,15 @@ BUILD ORDER (small steps, each one playable):
   the ramp, or grapple (right-click / G) onto a car; grapple the open
   ramp to get back; E at the front of the cabin to fly again.
   Test page: /heist-test.html (the whole loop).
-  Next: doors (hack / cut / blow), cargo crates, carrying, winch.
+  STATUS (2026-12-03): Step 3 done - public/heist.js. Cargo cars have
+  real roof hatches: hold 1 hack (4 s, quiet), hold 2 cut (2.5 s,
+  noisy), 3 plants a charge (blows the hatch off after 3 s, ALARM,
+  throws anyone within ~3 m). Drop in through the open hatch; 5 crates
+  per cargo car ($1,500-$6,000 each); E picks up (slow walk), Space
+  under the hatch climbs out; the ship's winch hangs to roof height
+  when the ship is over the train and nobody is flying - E hooks the
+  crate, it's reeled up and counted as loot. Noise meter 0-100 + alarm
+  are ready for Step 4 (enemies). Side doors are not openable yet.
 
   TRACK FORMAT (how the world's rails and the train fit together):
     A track is a list of points the rail passes through, in order:

@@ -580,11 +580,12 @@ class CarBuilder {
     this.mesh.faces.push({ points: points.map((p) => Point.from(p)), style: this.style(s) });
   }
 
-  /** Joins section A at x = xA to section B at x = xB (same corner count). */
-  loft(secA, xA, secB, xB, s, { capA = true, capB = true } = {}) {
+  /** Joins section A at x = xA to section B at x = xB (same corner count). skip = side faces to leave out. */
+  loft(secA, xA, secB, xB, s, { capA = true, capB = true, skip = [] } = {}) {
     const n = secA.length;
     const P = (x, [y, z]) => new Point(x, y, z);
     for (let i = 0; i < n; i++) {
+      if (skip.includes(i)) continue;
       const j = (i + 1) % n;
       this.face([P(xA, secA[i]), P(xA, secA[j]), P(xB, secB[j]), P(xB, secB[i])], s);
     }
@@ -667,6 +668,16 @@ const LOW_SECTION = [[1.25, -2.0], [1.25, 2.0], [3.2, 2.0], [3.8, 1.6], [3.8, -1
 const BED_SECTION = [[1.25, -1.9], [1.25, 1.9], [2.2, 1.9], [2.2, -1.9]];
 
 const CAR_GAP = 1.6; // space between cars (couplers fill it)
+const HATCH = { half: 0.7, slide: 1.45, roofY: 5.2 }; // roof hatches: square opening, slides sideways to open
+
+/** A roof hatch lid. Local: centre of the opening at the origin, lid on top (+Y). */
+function buildHatchMesh() {
+  const b = new CarBuilder(TC.plate), h = HATCH.half;
+  b.box(-h - 0.06, h + 0.06, 0, 0.14, -h - 0.06, h + 0.06, { fill: TC.plate, stroke: TC.trim });
+  b.box(-0.25, 0.25, 0.14, 0.24, 0.35, 0.45, TC.trim);         // handle
+  b.box(-h + 0.1, -h + 0.35, 0.14, 0.16, -0.2, 0.2, TC.marker); // lock light
+  return b.mesh.changed();
+}
 
 /** Maglev pod wrapping the rail beam, centred at x. */
 function addMaglevPod(b, x) {
@@ -752,19 +763,38 @@ const CAR_TYPES = {
   cargo() {
     const L = 15, b = new CarBuilder(TC.hull);
     addUnderbody(b, L);
-    b.loft(HULL_SECTION, -L / 2, HULL_SECTION, L / 2, TC.hull);
+    // Hull without its flat roof; the roof is built in pieces around two hatch openings.
+    b.loft(HULL_SECTION, -L / 2, HULL_SECTION, L / 2, TC.hull, { skip: [3] });
+    const hatchX = [-4.3, 4.3], h = HATCH.half, top = HATCH.roofY, w = 1.4;
+    const roof = (x0, x1, z0, z1) => b.face([[x0, top, z0], [x1, top, z0], [x1, top, z1], [x0, top, z1]], TC.hull);
+    roof(-L / 2, hatchX[0] - h, -w, w);
+    roof(hatchX[0] + h, hatchX[1] - h, -w, w);
+    roof(hatchX[1] + h, L / 2, -w, w);
+    for (const hx of hatchX) {
+      roof(hx - h, hx + h, -w, -h);
+      roof(hx - h, hx + h, h, w);
+      // Raised rim around the opening, and the shaft walls down into the car.
+      b.box(hx - h - 0.08, hx + h + 0.08, top, top + 0.06, h, h + 0.08, TC.trim);
+      b.box(hx - h - 0.08, hx + h + 0.08, top, top + 0.06, -h - 0.08, -h, TC.trim);
+      b.box(hx - h - 0.08, hx - h, top, top + 0.06, -h, h, TC.trim);
+      b.box(hx + h, hx + h + 0.08, top, top + 0.06, -h, h, TC.trim);
+      for (const [a, c] of [[[hx - h, -h], [hx + h, -h]], [[hx + h, -h], [hx + h, h]], [[hx + h, h], [hx - h, h]], [[hx - h, h], [hx - h, -h]]]) {
+        b.face([[a[0], top, a[1]], [c[0], top, c[1]], [c[0], top - 0.35, c[1]], [a[0], top - 0.35, a[1]]], TC.trim);
+      }
+      // Hatch rails the lid slides along.
+      b.box(hx - h - 0.05, hx - h + 0.05, top, top + 0.1, -h, w, TC.trim);
+      b.box(hx + h - 0.05, hx + h + 0.05, top, top + 0.1, -h, w, TC.trim);
+    }
+    // Inside: floor plate and ceiling lights.
+    b.box(-L / 2 + 0.3, L / 2 - 0.3, 1.25, 1.28, -1.9, 1.9, TC.belly);
+    for (const x of [-6.2, -1.5, 1.5, 6.2]) b.box(x - 0.5, x + 0.5, 5.12, 5.18, -0.12, 0.12, TC.glow);
     // Sliding doors (both sides) with their top track and handles.
     b.boxPair(-1.6, 1.6, 1.6, 4.0, 2.0, 2.08, { fill: TC.plate, stroke: TC.trim, lineWidth: 1.5 });
     b.boxPair(-3.7, 3.7, 4.05, 4.22, 2.0, 2.13, TC.trim);
     b.boxPair(1.15, 1.35, 2.5, 3.1, 2.08, 2.16, TC.trim);
     // Armour ribs.
     for (const x of [-6.4, -4.6, -2.6, 2.6, 4.6, 6.4]) b.boxPair(x - 0.15, x + 0.15, 1.25, 4.3, 2.0, 2.1, TC.hullDark);
-    // Roof hatches.
-    for (const x of [-4.3, 4.3]) {
-      b.box(x - 0.7, x + 0.7, 5.2, 5.35, -0.7, 0.7, { fill: TC.plate, stroke: TC.trim });
-      b.box(x - 0.25, x + 0.25, 5.35, 5.45, 0.35, 0.45, TC.trim);
-    }
-    return { length: L, mesh: b.mesh.changed(), turrets: [] };
+    return { length: L, mesh: b.mesh.changed(), turrets: [], hatches: hatchX.map((x) => ({ x })) };
   },
 
   gun() {
@@ -824,6 +854,9 @@ class Train {
           mesh.scale.set(t.scale, t.scale, t.scale);
           return { ...t, mesh, yaw: 0 };
         }),
+        // Roof hatches: state "closed" | "open" | "blown"; open = 0..1 how far slid.
+        // `loose` is set when a hatch is blown off (gameplay code moves it then).
+        hatches: (def.hatches || []).map((h) => ({ x: h.x, y: HATCH.roofY, z: 0, half: HATCH.half, state: "closed", open: 0, loose: null, mesh: buildHatchMesh() })),
         // Updated by place():
         position: new Point(), forward: new Point(1, 0, 0), up: new Point(0, 1, 0), centerDistance: 0,
       };
@@ -840,6 +873,7 @@ class Train {
     for (const car of this.cars) {
       scene.add(car.mesh);
       for (const t of car.turrets) scene.add(t.mesh);
+      for (const h of car.hatches) scene.add(h.mesh);
     }
   }
 
@@ -847,6 +881,7 @@ class Train {
     for (const car of this.cars) {
       scene.remove(car.mesh);
       for (const t of car.turrets) scene.remove(t.mesh);
+      for (const h of car.hatches) scene.remove(h.mesh);
     }
   }
 
@@ -881,6 +916,11 @@ class Train {
         const tf = F.scale(Math.cos(a)).add(S.scale(Math.sin(a)));
         setMeshFrame(t.mesh, P.add(F.scale(t.x)).add(U.scale(t.y)), tf, U);
       });
+      for (const h of car.hatches) {
+        if (h.loose) continue;
+        const lift = Math.min(1, h.open * 4) * 0.1; // rises onto its rails, then slides
+        setMeshFrame(h.mesh, P.add(F.scale(h.x)).add(U.scale(h.y + lift)).add(S.scale(h.z + h.open * HATCH.slide)), F, U);
+      }
       front = center - car.length / 2 - CAR_GAP;
     });
   }
