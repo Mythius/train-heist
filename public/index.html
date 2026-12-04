@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Train Heist - Terrain</title>
+<style>
+  html, body { margin: 0; background: #101826; overflow: hidden; font-family: sans-serif; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1280" height="720"></canvas>
+<script src="3d.js"></script>
+<script>
+// ----------------------------------------------------------------------------
+// Terrain prototype: a big (12 km) snowy mountain world you fly around.
+//   WASD  fly along the view     Space / Shift  up / down     Q  boost
+//   Mouse look (click to capture)    M  toggle minimap      R  reset position
+// Debug: open with #x,y,z,yaw,pitch to spawn somewhere.
+// ----------------------------------------------------------------------------
+const canvas = document.getElementById("c");
+const scene = new Scene(canvas);
+scene.background = "#9fb2c6";
+scene.lightDirection = new Point(0.45, 0.8, 0.35).normalize();
+scene.ambient = 0.5;
+
+// first-person camera (sits at the eye; full 3D look direction)
+class FPSCamera extends Camera {
+  constructor() { super(); this.eye = new Point(0, 300, 0); this.yaw = 0; this.pitch = 0; this.fov = 70; this.near = 2; this.far = 20000; }
+  update() {
+    if (!this.eye) return;
+    const cy = Math.cos(this.yaw * DEG), sy = Math.sin(this.yaw * DEG);
+    const cp = Math.cos(this.pitch * DEG), sp = Math.sin(this.pitch * DEG);
+    this.position.copy(this.eye);
+    this.forward = new Point(-sy * cp, sp, -cy * cp);
+    this.right = new Point(cy, 0, -sy);
+    this.up = this.right.cross(this.forward);
+  }
+}
+const camera = new FPSCamera();
+function resize() { canvas.width = innerWidth; canvas.height = innerHeight; canvas.style.width = innerWidth + "px"; canvas.style.height = innerHeight + "px"; }
+addEventListener("resize", resize); resize();
+
+// ============================================================================
+// TERRAIN  (chunked + streamed + level-of-detail)
+// ============================================================================
+// The world is a grid of chunks. The height of any point is a pure function (heightAt),
+// so chunks are generated on demand and thrown away when far from the player.
+// Each chunk can be built at 3 detail levels; you only ever see the one that fits its distance.
+const CELL = 20;                     // meters per cell at full detail
+const CHUNK_CELLS = 32;              // cells per chunk side
+const CHUNK = CELL * CHUNK_CELLS;    // 640 m
+const NC = 19;                       // chunks per side
+const SIZE = NC * CHUNK;             // 12,160 m across (~10x the area of the first version)
+const HALF = SIZE / 2;
+
+const LOD_STEP = [1, 4, 8];          // cells per step: 32x32, 8x8, 4x4 quads per chunk
+const LOD0_BUILD = 1800, LOD0_DROP = 2400;   // full-detail radius (with hysteresis)
+const LOD1_MAX = 5200;
+const BUILD_BUDGET_MS = 5;           // max time per frame spent generating full-detail chunks
+
+// --- seeded value noise ---
+function hash2(ix, iz) {
+  let h = (ix * 374761393 + iz * 668265263) ^ 0x5bd1e995;
+  h = (h ^ (h >>> 13)) * 1274126177;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const smooth = (t) => t * t * (3 - 2 * t);
+function noise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = smooth(x - ix), fz = smooth(z - iz);
+  const a = hash2(ix, iz), b = hash2(ix + 1, iz), c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1);
+  return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
+}
+function ridged(x, z) {
+  let sum = 0, amp = 1, freq = 1, norm = 0;
+  for (let o = 0; o < 5; o++) {
+    const n = 1 - Math.abs(noise(x * freq + o * 17.3, z * freq - o * 9.1) * 2 - 1);
+    sum += n * n * amp; norm += amp; amp *= 0.5; freq *= 2.05;
+  }
+  return sum / norm;
+}
+const sstep = (a, b, x) => smooth(Math.max(0, Math.min(1, (x - a) / (b - a))));
+
+// Flat valleys (future rail corridors): east-west and north-south ones that cross each other.
+const valleyZ = (x, off) => off + 260 * Math.sin(x * 0.0017 + off * 0.001) + 140 * Math.sin(x * 0.0043 + 1.3 + off * 0.002);
+const valleyX = (z, off) => off + 280 * Math.sin(z * 0.0019 + 0.7 + off * 0.001) + 120 * Math.sin(z * 0.0048 + off * 0.002);
+const VALLEYS_Z = [-3600, 0, 3400], VALLEYS_X = [-3800, -300, 3600];
+
+function heightAt(x, z) {
+  const mountain = 80 + 760 * Math.pow(ridged(x * 0.0011, z * 0.0011), 1.35);
+  const floor = 22 + noise(x * 0.01, z * 0.01) * 14;
+  let open = 1;
+  for (const o of VALLEYS_Z) open = Math.min(open, sstep(140, 520, Math.abs(z - valleyZ(x, o))));
+  for (const o of VALLEYS_X) open = Math.min(open, sstep(140, 520, Math.abs(x - valleyX(z, o))));
+  let h = floor + (mountain - floor) * open;
+  // high mountain wall around the edge of the world (fixed 1300 m wide, whatever the world size)
+  const toEdge = HALF - Math.max(Math.abs(x), Math.abs(z));
+  h += 900 * Math.pow(sstep(0, 1, 1 - Math.min(1, toEdge / 1300)), 1.5);
+  return h;
+}
+
+// colour a triangle by slope + altitude (low-poly, flat shaded)
+const styleCache = {};
+const S = (c) => styleCache[c] || (styleCache[c] = normalizeStyle({ fill: c }));
+function shade(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v) => Math.max(0, Math.min(255, Math.round(v * k / 6) * 6));   // quantised so styles are shared
+  return `rgb(${f(n >> 16 & 255)},${f(n >> 8 & 255)},${f(n & 255)})`;
+}
+function triColor(a, b, c) {
+  const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  const len = Math.hypot(nx, ny, nz) || 1, flat = Math.abs(ny / len);
+  const alt = (a.y + b.y + c.y) / 3;
+  const jitter = 0.94 + hash2(Math.round(a.x), Math.round(a.z)) * 0.12;
+  let base;
+  if (flat < 0.55) base = alt > 520 ? "#9aa5b4" : "#677386";   // steep rock
+  else if (flat < 0.75 && alt > 120) base = "#8693a4";          // rocky slope
+  else if (alt < 70) base = "#dfe9f2";                          // valley floor snow
+  else base = alt > 420 ? "#ffffff" : "#eef4fa";                // snowfields / peaks
+  return S(shade(base, jitter));
+}
+
+// Builds one chunk at one detail level as a single Mesh (world-space vertices).
+function buildChunkMesh(cx, cz, lod) {
+  const step = LOD_STEP[lod] * CELL, n = CHUNK / step;
+  const x0 = cx * CHUNK - HALF, z0 = cz * CHUNK - HALF;
+  const hs = [];
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) hs.push(heightAt(x0 + i * step, z0 + j * step));
+  const P = (i, j) => new Point(x0 + i * step, hs[j * (n + 1) + i], z0 + j * step);
+  const faces = [], edge = {};
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const p00 = P(i, j), p10 = P(i + 1, j), p01 = P(i, j + 1), p11 = P(i + 1, j + 1);
+    const tris = (i + j) % 2 ? [[p00, p01, p11], [p00, p11, p10]] : [[p00, p01, p10], [p10, p01, p11]];
+    let first = null;
+    for (const t of tris) { const st = triColor(...t); first = first || st; faces.push({ points: t, style: st }); }
+    if (j === 0) edge["n" + i] = [p00, p10, first];
+    if (j === n - 1) edge["s" + i] = [p01, p11, first];
+    if (i === 0) edge["w" + j] = [p00, p01, first];
+    if (i === n - 1) edge["e" + j] = [p10, p11, first];
+  }
+  // skirts: vertical strips hanging below the chunk edges so different detail levels never show cracks
+  const drop = 12 + 14 * LOD_STEP[lod];
+  for (const [a, b, st] of Object.values(edge)) {
+    faces.push({ points: [a, b, new Point(b.x, b.y - drop, b.z), new Point(a.x, a.y - drop, a.z)], style: st });
+  }
+  const mesh = new Mesh(faces, { fill: "#eef4fa" });
+  mesh.tris = n * n * 2 + Object.keys(edge).length * 2;
+  return mesh;
+}
+
+// ---- streaming manager ----
+const chunks = [];
+for (let cz = 0; cz < NC; cz++) for (let cx = 0; cx < NC; cx++) {
+  chunks.push({ cx, cz, mx: (cx + 0.5) * CHUNK - HALF, mz: (cz + 0.5) * CHUNK - HALF, meshes: [null, null, null], shown: -1, dist: 0, want: 2 });
+}
+function getMesh(ch, lod) {
+  if (!ch.meshes[lod]) { const m = buildChunkMesh(ch.cx, ch.cz, lod); m.visible = false; ch.meshes[lod] = m; scene.add(m); }
+  return ch.meshes[lod];
+}
+const stats = { tris: 0, lod0: 0 };
+function updateTerrain(eye) {
+  const t0 = performance.now(), wantFull = [];
+  for (const ch of chunks) {
+    // distance from the eye to the nearest point of the chunk square
+    const dx = Math.max(Math.abs(eye.x - ch.mx) - CHUNK / 2, 0), dz = Math.max(Math.abs(eye.z - ch.mz) - CHUNK / 2, 0);
+    ch.dist = Math.hypot(dx, dz);
+    if (ch.meshes[0] && ch.dist < LOD0_DROP) ch.want = 0;                 // keep detailed chunk a bit longer
+    else if (ch.dist < LOD0_BUILD) { ch.want = 1; wantFull.push(ch); }     // wants full detail; shows LOD1 until built
+    else ch.want = ch.dist < LOD1_MAX + (ch.shown === 2 ? -300 : 300) ? 1 : 2;
+    if (ch.meshes[0] && ch.dist >= LOD0_DROP) { scene.remove(ch.meshes[0]); ch.meshes[0] = null; }  // free far full-detail chunks
+  }
+  // build the closest missing full-detail chunks, within a time budget
+  wantFull.sort((a, b) => a.dist - b.dist);
+  for (const ch of wantFull) {
+    if (performance.now() - t0 > BUILD_BUDGET_MS) break;
+    getMesh(ch, 0); ch.want = 0;
+  }
+  stats.tris = 0; stats.lod0 = 0;
+  for (const ch of chunks) {
+    const m = getMesh(ch, ch.want);   // LOD1/LOD2 meshes are tiny, so they build instantly and stay cached
+    if (ch.shown !== ch.want) {
+      if (ch.shown >= 0 && ch.meshes[ch.shown]) ch.meshes[ch.shown].visible = false;
+      m.visible = true; ch.shown = ch.want;
+    }
+    stats.tris += m.tris; if (ch.want === 0) stats.lod0++;
+  }
+}
+
+// ============================================================================
+// FLYING CONTROLS
+// ============================================================================
+let showMap = true;
+const keys = {};
+addEventListener("keydown", (e) => { keys[e.code] = true; if (e.code === "KeyM") showMap = !showMap; if (e.code === "KeyR") reset(); if (e.code === "Space") e.preventDefault(); });
+addEventListener("keyup", (e) => { keys[e.code] = false; });
+canvas.addEventListener("click", () => { if (document.pointerLockElement !== canvas) canvas.requestPointerLock(); });
+document.addEventListener("mousemove", (e) => {
+  if (document.pointerLockElement !== canvas) return;
+  camera.yaw -= e.movementX * 0.12;
+  camera.pitch = Math.max(-89, Math.min(89, camera.pitch - e.movementY * 0.12));
+});
+
+const vel = new Point(0, 0, 0);
+function reset() {
+  const z = valleyZ(0, 0);
+  camera.eye.set(0, heightAt(0, z) + 160, z); camera.yaw = -90; camera.pitch = -12; vel.set(0, 0, 0);
+}
+reset();
+if (location.hash.length > 1) {
+  const [x, y, z, yaw, pitch] = location.hash.slice(1).split(",").map(Number);
+  if (!isNaN(x)) camera.eye.set(x, y, z); if (!isNaN(yaw)) camera.yaw = yaw; if (!isNaN(pitch)) camera.pitch = pitch;
+}
+updateTerrain(camera.eye);
+
+// ============================================================================
+// MINIMAP (pre-rendered by sampling heightAt on a coarse grid)
+// ============================================================================
+const MAP = 200, MAP_RES = 200;
+const mapCanvas = document.createElement("canvas"); mapCanvas.width = mapCanvas.height = MAP_RES;
+{
+  const mc = mapCanvas.getContext("2d"), img = mc.createImageData(MAP_RES, MAP_RES);
+  for (let j = 0; j < MAP_RES; j++) for (let i = 0; i < MAP_RES; i++) {
+    const h = heightAt(((i + 0.5) / MAP_RES - 0.5) * SIZE, ((j + 0.5) / MAP_RES - 0.5) * SIZE);
+    const [r, g, b] = h < 70 ? [150, 190, 225] : h < 250 ? [200, 215, 230] : h < 520 ? [130, 140, 155] : [250, 250, 255];
+    img.data.set([r, g, b, 255], (j * MAP_RES + i) * 4);
+  }
+  mc.putImageData(img, 0, 0);
+}
+
+// ============================================================================
+// LOOP
+// ============================================================================
+let last = performance.now(), fps = 60;
+function frame(now) {
+  const rawDt = (now - last) / 1000, dt = Math.min(0.05, rawDt); last = now;
+  fps += (1 / Math.max(rawDt, 0.001) - fps) * 0.05;
+
+  if (keys.ArrowLeft) camera.yaw += 90 * dt;
+  if (keys.ArrowRight) camera.yaw -= 90 * dt;
+  if (keys.ArrowUp) camera.pitch = Math.min(89, camera.pitch + 60 * dt);
+  if (keys.ArrowDown) camera.pitch = Math.max(-89, camera.pitch - 60 * dt);
+
+  // fly: W/S along the view direction, A/D sideways, Space/Shift straight up/down
+  const f = camera.forward, r = camera.right;
+  const fwd = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), strafe = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  const lift = (keys.Space ? 1 : 0) - (keys.ShiftLeft || keys.ShiftRight ? 1 : 0);
+  const speed = keys.KeyQ ? 900 : 120;   // m/s
+  const target = new Point(f.x * fwd + r.x * strafe, f.y * fwd + lift, f.z * fwd + r.z * strafe);
+  const tl = Math.hypot(target.x, target.y, target.z);
+  const k = tl > 0 ? speed / tl : 0;
+  const ease = 1 - Math.exp(-4 * dt);   // smooth acceleration / glide
+  vel.x += (target.x * k - vel.x) * ease; vel.y += (target.y * k - vel.y) * ease; vel.z += (target.z * k - vel.z) * ease;
+
+  const e = camera.eye;
+  e.x = Math.max(-HALF + 20, Math.min(HALF - 20, e.x + vel.x * dt));
+  e.z = Math.max(-HALF + 20, Math.min(HALF - 20, e.z + vel.z * dt));
+  e.y += vel.y * dt;
+  const ground = heightAt(e.x, e.z) + 8;          // can't fly through the mountains
+  if (e.y < ground) { e.y = ground; if (vel.y < 0) vel.y = 0; }
+  e.y = Math.min(e.y, 2500);
+
+  updateTerrain(e);
+  scene.drawFrom(camera);
+
+  // ---- HUD ----
+  const c = scene.ctx, W = canvas.width, H = canvas.height;
+  c.fillStyle = "rgba(10,16,26,0.55)"; c.fillRect(14, 14, 330, 112);
+  c.fillStyle = "#fff"; c.font = "600 15px sans-serif"; c.textBaseline = "top"; c.textAlign = "left";
+  const spd = Math.hypot(vel.x, vel.y, vel.z);
+  c.fillText(`Altitude  ${Math.round(e.y)} m   (${Math.round(e.y - ground + 8)} m above ground)`, 26, 22);
+  c.fillText(`Speed  ${Math.round(spd)} m/s      ${Math.round(fps)} fps`, 26, 44);
+  c.fillStyle = "#9fb3c8"; c.font = "13px sans-serif";
+  c.fillText(`Terrain: ${stats.tris.toLocaleString()} tris · ${stats.lod0} detailed chunks of ${chunks.length}`, 26, 68);
+  c.fillText("WASD fly · Space up · Shift down · Q boost", 26, 88);
+  c.fillText("M map · R reset", 26, 106);
+  c.strokeStyle = "rgba(255,255,255,0.8)"; c.lineWidth = 2;
+  c.beginPath(); c.moveTo(W / 2 - 7, H / 2); c.lineTo(W / 2 + 7, H / 2); c.moveTo(W / 2, H / 2 - 7); c.lineTo(W / 2, H / 2 + 7); c.stroke();
+
+  if (showMap) {
+    const mx = W - MAP - 16, my = H - MAP - 16, to = (v) => ((v + HALF) / SIZE) * MAP;
+    c.globalAlpha = 0.9; c.imageSmoothingEnabled = false; c.drawImage(mapCanvas, mx, my, MAP, MAP); c.globalAlpha = 1;
+    c.strokeStyle = "rgba(255,160,60,0.9)"; c.lineWidth = 1;          // chunks currently at full detail
+    for (const ch of chunks) if (ch.want === 0) c.strokeRect(mx + to(ch.mx - CHUNK / 2), my + to(ch.mz - CHUNK / 2), (CHUNK / SIZE) * MAP, (CHUNK / SIZE) * MAP);
+    c.strokeStyle = "#fff"; c.lineWidth = 2; c.strokeRect(mx, my, MAP, MAP);
+    const px = mx + to(e.x), pz = my + to(e.z), fl = Math.hypot(f.x, f.z) || 1;
+    c.strokeStyle = "#ff5a3c"; c.lineWidth = 2; c.beginPath(); c.moveTo(px, pz); c.lineTo(px + (f.x / fl) * 14, pz + (f.z / fl) * 14); c.stroke();
+    c.fillStyle = "#ff5a3c"; c.beginPath(); c.arc(px, pz, 4, 0, 6.283); c.fill();
+  }
+  if (document.pointerLockElement !== canvas && !location.hash) {
+    c.fillStyle = "rgba(10,16,26,0.7)"; c.fillRect(0, H / 2 - 50, W, 100);
+    c.fillStyle = "#fff"; c.textAlign = "center"; c.font = "700 28px sans-serif"; c.fillText("Click to fly", W / 2, H / 2 - 30);
+    c.font = "16px sans-serif"; c.fillText("Esc releases the mouse", W / 2, H / 2 + 12);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
