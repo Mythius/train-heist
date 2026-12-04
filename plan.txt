@@ -32,7 +32,7 @@ have to get the cargo and get out.
 2. LORE / SETTING
 =====================================================================
 THE WORLD
-- Your home planet has been taken over by THE THEOCRACY.
+- Your home planet, ARKRANIUM, has been taken over by THE THEOCRACY.
 - The Theocracy is slowly draining the planet's resources and
   shipping them off to another planet.
 - The planet's star is dying, so it now snows all the time.
@@ -400,7 +400,8 @@ PROGRESSION
 
 NAMES
  [ ] Q20. Name of the game.
- [ ] Q21. Name of the planet and the star.
+ [~] Q21. Name of the planet and the star.
+       -> Planet: ARKRANIUM. Star: not named yet.
  [ ] Q22. Does the Theocracy have a proper name or a god/leader?
  [ ] Q23. Your crew's name and the main character.
 
@@ -507,5 +508,8 @@ so we never lose track.)
              the hatch (medium), or blow it open (fast, loud, alarms).
              Cargo: pick up a crate (you move slower), carry it to the
              roof, hook it to the ship's winch cable and it is pulled up.
+2026-12-03 - The planet is called Arkranium. The game's website is
+             arkranium.msouthwick.com (start page: /hub.html, links
+             to every test page).
 2026-12-03 - Tech: TypeScript browser game. Extend the custom engine
              in public/3d.js. Bun server with multiplayer rooms.

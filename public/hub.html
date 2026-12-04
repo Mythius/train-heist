@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arkranium</title>
+  <style>
+    :root { --ice: #e8f6ff; --cyan: #5fe8ff; --steel: #2a2e33; --muted: #9fb1c1; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: var(--ice);
+      background: radial-gradient(ellipse at 50% -10%, #3a4654 0%, #161a1f 60%, #0d0f12 100%) fixed;
+      padding: 56px 20px 64px;
+    }
+    main { max-width: 860px; margin: 0 auto; }
+    h1 {
+      font-size: clamp(44px, 9vw, 84px); letter-spacing: 0.18em; margin: 0;
+      font-weight: 800; text-transform: uppercase;
+    }
+    h1 span { color: var(--cyan); }
+    .tag { color: var(--muted); font-size: 18px; margin: 10px 0 0; max-width: 640px; line-height: 1.5; }
+    .note { margin: 28px 0 36px; padding: 12px 16px; border-left: 3px solid var(--cyan);
+            background: rgba(95, 232, 255, 0.06); color: var(--muted); font-size: 15px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+    a.card {
+      display: block; text-decoration: none; color: inherit;
+      background: linear-gradient(180deg, #23282e, #1b1f24); border: 1px solid #343a42;
+      border-radius: 10px; padding: 18px 18px 16px; transition: border-color .15s, transform .15s;
+    }
+    a.card:hover, a.card:focus-visible { border-color: var(--cyan); transform: translateY(-2px); outline: none; }
+    .card h2 { margin: 0 0 6px; font-size: 20px; }
+    .card p { margin: 0 0 12px; color: var(--muted); line-height: 1.45; font-size: 15px; }
+    .card .keys { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: #c7d6e2; line-height: 1.6; }
+    .card.main { grid-column: 1 / -1; border-color: #3e5a66; }
+    .card.main h2 { color: var(--cyan); font-size: 24px; }
+    footer { margin-top: 40px; color: #6d7d8b; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ark<span>ranium</span></h1>
+    <p class="tag">A dying star. Endless snow. The Theocracy's armoured maglev trains carry the planet away —
+      and your crew is going to rob them.</p>
+    <p class="note">Work in progress: these are test pages for each piece of the game. Click a page, then click
+      inside it to grab the mouse (Esc lets go).</p>
+
+    <div class="grid">
+      <a class="card main" href="heist-test.html">
+        <h2>Heist test — fly, board, grapple</h2>
+        <p>Fly the tiltrotor up beside the train, leave the controls (autopilot holds the spot, ramp opens),
+          walk off the ramp or grapple onto a car, walk the train, grapple back and fly away.</p>
+        <div class="keys">E leave / take the controls · Right-click or G grapple · Space jump · V view · R restart</div>
+      </a>
+      <a class="card" href="ship-test.html">
+        <h2>Ship</h2>
+        <p>The starter tiltrotor. Flies like a helicopter; engines tilt forward with speed.</p>
+        <div class="keys">Mouse turn · W/S A/D · Space/Shift up/down · Q boost · V cockpit</div>
+      </a>
+      <a class="card" href="crew-test.html">
+        <h2>Crew on the train</h2>
+        <p>Magnetic boots: walk the moving train, through its lean and upside-down flip.</p>
+        <div class="keys">W/A/S/D · Shift run · Space jump · Right-click grapple · V view</div>
+      </a>
+      <a class="card" href="train-test.html">
+        <h2>Train</h2>
+        <p>Watch the armoured maglev train lean into the cliff and flip under the overhang.</p>
+        <div class="keys">Space pause · ↑/↓ speed · C next car · V spin</div>
+      </a>
+      <a class="card" href="index.html">
+        <h2>World</h2>
+        <p>The terrain prototype — mountains and valleys for the rail network.</p>
+        <div class="keys">See the page for controls</div>
+      </a>
+    </div>
+    <footer>Arkranium · work in progress</footer>
+  </main>
+</body>
+</html>
