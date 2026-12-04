@@ -1034,15 +1034,6 @@ class Arsenal {
       }
       scene.stroke({ stroke: `rgba(180,245,255,${(0.7 * k).toFixed(2)})`, lineWidth: 1.5 });
     }
-    // Muzzle flashes: little stars.
-    for (const f of fx.flashes) {
-      const p = A(f.p), r = f.r * (1 + f.t * 8);
-      scene.beginPath();
-      for (const d of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.7, 0.7, 0], [0.7, 0, 0.7], [0, 0.7, -0.7]]) {
-        scene.moveTo(p.x - d[0] * r, p.y - d[1] * r, p.z - d[2] * r); scene.lineTo(p.x + d[0] * r, p.y + d[1] * r, p.z + d[2] * r);
-      }
-      scene.stroke({ stroke: f.color, lineWidth: 3 });
-    }
     // Blade trail: a fading glowing ribbon.
     if (fx.trail.length > 1) {
       for (let i = 0; i + 1 < fx.trail.length; i++) {

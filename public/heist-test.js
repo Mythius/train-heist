@@ -216,8 +216,6 @@ function frame(now) {
   const usedJump = heist.update(dt, piloting ? {} : {
     hack: k("Digit1"), cut: k("Digit2"), charge: chargePressed, jump: jumpPressed,
   });
-  combat.piloting = piloting;
-  combat.update(dt, { firing: firing && !piloting && !combat.failed });
   if (!piloting) {
     crew.update(dt, {
       forward: k("KeyW") - k("KeyS"),
@@ -226,7 +224,11 @@ function frame(now) {
       jump: jumpPressed && !usedJump ? 1 : 0,
     });
     crew.cameraView(camera);
+    heist._syncCrates(); // held crate follows where you are now, not last frame (no jitter on the train)
   }
+  // After the crew moves, so held weapons sit in your hands this frame.
+  combat.piloting = piloting;
+  combat.update(dt, { firing: firing && !piloting && !combat.failed });
   mouseTurn = 0;
   jumpPressed = false;
   chargePressed = false;
