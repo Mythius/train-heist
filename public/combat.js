@@ -21,7 +21,7 @@ const COMBAT_SPECS = {
   crewHealth: 100, regenDelay: 4, regenRate: 8, bleedOut: 30,
   shipHealth: 600,
   power: 100, powerRegen: 14,
-  rifle: { damage: 20, interval: 0.16, power: 5, range: 160, spread: 0.4 },
+  rifle: { damage: 20, interval: 0.16, power: 5, range: 160, spread: 0.4, cell: 20, reloadTime: 1.6 }, // cell = shots per charge cell (R reloads)
   turret: { health: 150, turnRate: 50, interval: 5, speed: 260, spread: 0.7, range: 350, crew: 35, ship: 14 },
   guard: { health: 60, max: 6, total: 14, every: 20, speed: 120, spread: 2.5, range: 70, crew: 5, ship: 2 },
   drone: { health: 30, max: 4, total: 10, every: 25, speed: 110, spread: 1.6, range: 60, crew: 5, ship: 2, top: 45 },
@@ -94,6 +94,8 @@ class Combat {
     this.flash = 0;             // red screen flash when hit
     this._lastHit = -99;
     this._fireCooldown = 0;
+    this.ammo = specs.rifle.cell;   // shots left in the rifle's charge cell
+    this.reloading = 0;             // seconds left of a reload (0 = not reloading)
     this.turrets = train.cars.flatMap((car) => car.turrets.map((t) => ({ car, t, health: specs.turret.health * t.scale, cooldown: 2 + Math.random() * 3, dead: false })));
     this.guards = [];
     this.drones = [];
@@ -377,6 +379,12 @@ class Combat {
   }
 
   // ------------------------------------------------------------- your rifle
+  /** R: put a fresh charge cell in the rifle. */
+  reload() {
+    if (this.reloading > 0 || this.ammo >= this.specs.rifle.cell) return;
+    this.reloading = this.specs.rifle.reloadTime;
+  }
+
   _updateRifle(dt, firing) {
     const sp = this.specs.rifle, c = this.crew;
     this._fireCooldown -= dt;
@@ -386,8 +394,16 @@ class Combat {
     const right = c.heading.cross(c.up), eye = c.eye;
     const gunPos = eye.add(right.scale(0.22)).sub(c.up.scale(0.2)).add(c.look.scale(0.5));
     const recoil = Math.max(0, this._fireCooldown) * 0.4;
-    setMeshFrame(this.rifle, gunPos.sub(c.look.scale(recoil)), c.look, c.up);
-    if (!firing || this._fireCooldown > 0 || this.power < sp.power || c.carrying) return;
+    // Reloading: the rifle dips while a fresh cell goes in.
+    if (this.reloading > 0) {
+      this.reloading -= dt;
+      if (this.reloading <= 0) { this.reloading = 0; this.ammo = sp.cell; }
+    }
+    const dip = this.reloading > 0 ? Math.sin(Math.PI * (1 - this.reloading / sp.reloadTime)) * 0.25 : 0;
+    setMeshFrame(this.rifle, gunPos.sub(c.look.scale(recoil)).sub(c.up.scale(dip)), c.look, c.up);
+    if (firing && this.ammo <= 0) this.reload(); // empty: reload by itself
+    if (!firing || this._fireCooldown > 0 || this.reloading > 0 || this.ammo <= 0 || this.power < sp.power || c.carrying) return;
+    this.ammo--;
     this._fireCooldown = sp.interval;
     this.power -= sp.power;
 

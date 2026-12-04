@@ -532,11 +532,23 @@ class CrewMember {
   cameraView(camera) {
     const eye = this.eye;
     if (this.view === "third") {
-      const back = eye.sub(this.look.scale(5)).add(this.up.scale(1.2));
+      const d = this.camDist || 5;
+      const back = eye.sub(this.look.scale(d)).add(this.up.scale(0.5 + 0.14 * d));
       camera.setFrame(back, eye.add(this.look.scale(3)).sub(back).normalize(), this.up);
     } else {
       camera.setFrame(eye, this.look, this.up);
     }
+  }
+
+  /** Mouse wheel: steps > 0 zoom out, < 0 zoom in. All the way in = first person. */
+  zoom(steps) {
+    if (this.view === "first") {
+      if (steps > 0) { this.view = "third"; this.camDist = 2.4; }
+      return;
+    }
+    this.camDist = (this.camDist || 5) * Math.pow(1.15, steps);
+    if (this.camDist < 2.2) { this.view = "first"; this.camDist = 2.4; }
+    this.camDist = Math.min(16, this.camDist);
   }
 
   _syncMesh() {

@@ -17,20 +17,26 @@ const camera = new FreeCamera();
 // ---- input ----
 const keys = {};
 let jumpPressed = false;
+function enterGame() {
+  if (!document.fullscreenElement) { const r = scene.toggleFullscreen(); if (r && r.catch) r.catch(() => {}); }
+  canvas.requestPointerLock();
+}
 addEventListener("keydown", (e) => {
+  if (e.code === "F1") { e.preventDefault(); crew.placeOn(carPlatforms[startCar]); return; }
+  if (e.code === "Escape") { if (document.fullscreenElement) document.exitFullscreen(); else enterGame(); }
   if (!keys[e.code] && e.code === "Space") jumpPressed = true;
   keys[e.code] = true;
   if (e.code === "Space") e.preventDefault();
   if (e.code === "KeyV") crew.view = crew.view === "first" ? "third" : "first";
-  if (e.code === "KeyR") crew.placeOn(carPlatforms[startCar]);
   if (e.code === "KeyG") crew.fireGrapple();
   if (e.code === "KeyF") scene.toggleFullscreen();
 });
 addEventListener("keyup", (e) => { keys[e.code] = false; });
 canvas.addEventListener("mousedown", (e) => {
-  if (document.pointerLockElement !== canvas) { canvas.requestPointerLock(); return; }
+  if (document.pointerLockElement !== canvas) { enterGame(); return; }
   if (e.button === 2) crew.fireGrapple();
 });
+canvas.addEventListener("wheel", (e) => { e.preventDefault(); crew.zoom(Math.sign(e.deltaY)); }, { passive: false });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 document.addEventListener("mousemove", (e) => {
   if (document.pointerLockElement !== canvas) return;
@@ -83,14 +89,14 @@ function drawHud() {
 
   ctx.font = "14px monospace";
   ctx.fillStyle = "rgba(10,14,20,0.55)";
-  ctx.fillRect(10, 10, 560, 130);
+  ctx.fillRect(10, 10, 720, 130);
   ctx.fillStyle = "#e8f6ff";
   const lines = [
     `${where}`,
     `train ${(train.speed * 3.6).toFixed(0)} km/h   car tilt ${tilt.toFixed(0)}°${upsideDown}`,
     `${fps.toFixed(0)} fps   view: ${crew.view} person`,
-    `Mouse look  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Right-click/G grapple`,
-    `V view  R back onto the train  F fullscreen`,
+    `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Right-click/G grapple`,
+    `V view  F1 back onto the train  Esc leave fullscreen`,
   ];
   lines.forEach((t, i) => ctx.fillText(t, 20, 32 + i * 21));
 
@@ -114,7 +120,7 @@ function drawHud() {
     ctx.textAlign = "left";
   };
   if (crew.dead) banner("You fell", "Press R to get back on the train");
-  else if (document.pointerLockElement !== canvas && !params.has("nolock")) banner("Click to play", "Esc releases the mouse");
+  else if (document.pointerLockElement !== canvas && !params.has("nolock")) banner("Click to play", "Goes fullscreen and grabs the mouse — Esc gets you out");
 }
 
 requestAnimationFrame(frame);

@@ -100,7 +100,20 @@ if (params.has("onfoot")) {
 // ---- input ----
 const keys = {};
 let mouseTurn = 0, jumpPressed = false, chargePressed = false, firing = false;
+let freeLook = false;     // holding right mouse while flying: look around without steering
+
+// Fullscreen + mouse grab together. Browsers don't let a page *enter* fullscreen
+// from the Esc key (it's reserved for getting out), so clicking in does that.
+function enterGame() {
+  if (!document.fullscreenElement) { const r = scene.toggleFullscreen(); if (r && r.catch) r.catch(() => {}); }
+  canvas.requestPointerLock();
+}
 addEventListener("keydown", (e) => {
+  if (e.code === "F1") { e.preventDefault(); location.reload(); return; } // restart the heist
+  if (e.code === "Escape") {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else enterGame(); // works in browsers that allow it; otherwise click
+  }
   if (!keys[e.code] && e.code === "Space") jumpPressed = true;
   keys[e.code] = true;
   if (e.code === "Space") e.preventDefault();
@@ -114,20 +127,33 @@ addEventListener("keydown", (e) => {
     else crew.view = crew.view === "first" ? "third" : "first";
   }
   if (e.code === "KeyG" && !piloting) crew.fireGrapple();
-  if (e.code === "KeyR") location.reload(); // start the whole heist again
+  if (e.code === "KeyR" && !piloting) combat.reload();
   if (e.code === "KeyF") scene.toggleFullscreen();
 });
 addEventListener("keyup", (e) => { keys[e.code] = false; });
 canvas.addEventListener("mousedown", (e) => {
-  if (document.pointerLockElement !== canvas) { canvas.requestPointerLock(); return; }
+  if (document.pointerLockElement !== canvas) { enterGame(); return; }
   if (e.button === 0) firing = true;
   if (e.button === 2 && !piloting) crew.fireGrapple();
+  if (e.button === 2 && piloting) freeLook = true;
 });
-addEventListener("mouseup", (e) => { if (e.button === 0) firing = false; });
+addEventListener("mouseup", (e) => {
+  if (e.button === 0) firing = false;
+  if (e.button === 2) freeLook = false;
+});
+// Mouse wheel: zoom. All the way in = first person / cockpit.
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const steps = Math.sign(e.deltaY);
+  if (piloting) ship.zoom(steps); else crew.zoom(steps);
+}, { passive: false });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 document.addEventListener("mousemove", (e) => {
   if (document.pointerLockElement !== canvas) return;
-  if (piloting) {
+  if (piloting && freeLook) {
+    ship.freeYaw -= e.movementX * 0.15;
+    ship.freePitch = Math.max(-70, Math.min(70, ship.freePitch - e.movementY * 0.15));
+  } else if (piloting) {
     mouseTurn -= e.movementX * 0.12;
     ship.lookPitch = Math.max(-70, Math.min(50, ship.lookPitch - e.movementY * 0.12));
   } else {
@@ -161,6 +187,12 @@ function frame(now) {
       boost: k("KeyQ"),
       mouseTurn,
     }, collide);
+    if (!freeLook) {
+      const back = 1 - Math.exp(-4 * dt);
+      const wrapped = (((ship.freeYaw % 360) + 540) % 360) - 180; // the short way back to the nose
+      ship.freeYaw = wrapped * (1 - back);
+      ship.freePitch -= ship.freePitch * back;
+    }
     ship.cameraView(camera);
   } else {
     ship.autopilot(dt, holdTarget(), collide);
@@ -227,9 +259,9 @@ function drawHud() {
     lines.push(
       `PILOT   speed ${(ship.velocity.length() * 3.6).toFixed(0)} km/h   train ${(train.speed * 3.6).toFixed(0)} km/h`,
       `Train ${near.d.toFixed(0)} m away   closing ${(closing * 3.6).toFixed(0)} km/h`,
-      `Mouse turn/look  W/S fwd/back  A/D slide  Space/Shift up/down  Q boost`,
+      `Mouse turn/look  Hold right-click: look around  Wheel zoom  W/S fwd/back  A/D slide  Space/Shift up/down  Q boost`,
       `E  leave the controls (autopilot holds this spot, ramp opens)`,
-      `V view  R restart  F fullscreen`,
+      `V view  F1 restart  Esc leave fullscreen`,
     );
   } else {
     const where = crew.dead ? "dead" : crew.mode === "deck" ? (crew.plat.kind === "inside" ? crew.plat.name : `on the ${crew.plat.name}`)
@@ -239,16 +271,17 @@ function drawHud() {
     lines.push(
       `ON FOOT  ${where}`,
       `Autopilot: ${ap} (${err.toFixed(1)} m off)   ramp ${ship.rampOpen >= 1 ? "open" : ship.rampOpen <= 0 ? "shut" : "moving"}`,
-      `Mouse look  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Left-click shoot  Right-click/G grapple`,
+      `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Left-click shoot  R reload  Right-click/G grapple`,
       nearCockpit() ? `E  take the controls` : `Walk to the front of the cabin and press E to fly`,
-      `V view  R restart  F fullscreen`,
+      `V view  F1 restart  Esc leave fullscreen`,
     );
   }
   lines.push(`Loot aboard: $${heist.loot.toLocaleString()} (${heist.stowed} crates)   ` +
     (heist.alarm ? "ALARM!" : `noise ${heist.noise.toFixed(0)}%`));
   ctx.font = "14px monospace";
   ctx.fillStyle = "rgba(10,14,20,0.55)";
-  ctx.fillRect(10, 10, 600, 32 + lines.length * 21 - 10);
+  const boxW = Math.max(...lines.map((t) => ctx.measureText(t).width)) + 20;
+  ctx.fillRect(10, 10, boxW, 32 + lines.length * 21 - 10);
   ctx.fillStyle = "#e8f6ff";
   lines.forEach((t, i) => ctx.fillText(t, 20, 32 + i * 21));
 
@@ -336,7 +369,8 @@ function drawHud() {
   };
   const S = combat.specs;
   bar(20, H - 104, `Suit ${combat.crewHealth.toFixed(0)}`, combat.crewHealth / S.crewHealth, combat.crewHealth < 35 ? "#ff4a3a" : "#e8f6ff");
-  bar(20, H - 62, `Generator power ${combat.power.toFixed(0)}`, combat.power / S.power, "#5fe8ff");
+  const cell = combat.reloading > 0 ? "RELOADING" : `${combat.ammo}/${S.rifle.cell}${combat.ammo === 0 ? "  R to reload" : ""}`;
+  bar(20, H - 62, `Power ${combat.power.toFixed(0)}   Rifle ${cell}`, combat.power / S.power, "#5fe8ff");
   bar(20, H - 20, `Ship hull ${combat.shipHealth.toFixed(0)}`, combat.shipHealth / S.shipHealth, combat.shipHealth < S.shipHealth * 0.3 ? "#ff4a3a" : "#9aa3ab");
   if (combat.active) {
     ctx.fillStyle = "rgba(10,14,20,0.55)"; ctx.fillRect(W - 250, 64, 240, 26);
@@ -345,10 +379,10 @@ function drawHud() {
   }
   if (combat.flash > 0) { ctx.fillStyle = `rgba(200,20,10,${(combat.flash * 0.6).toFixed(2)})`; ctx.fillRect(0, 0, W, H); }
 
-  if (combat.failed) banner("MISSION FAILED", `${combat.failed}   Press R to try again`);
+  if (combat.failed) banner("MISSION FAILED", `${combat.failed}   Press F1 to try again`);
   else if (combat.downed) banner(`DOWN — bleeding out ${combat.bleed.toFixed(0)} s`, "A crewmate could revive you (AI crew comes later)");
-  else if (crew.dead && !piloting) banner("You fell", "Press R to start again");
-  else if (document.pointerLockElement !== canvas && !params.has("nolock")) banner("Click to play", "Esc releases the mouse");
+  else if (crew.dead && !piloting) banner("You fell", "Press F1 to start again");
+  else if (document.pointerLockElement !== canvas && !params.has("nolock")) banner("Click to play", "Goes fullscreen and grabs the mouse — Esc gets you out");
 }
 
 requestAnimationFrame(frame);

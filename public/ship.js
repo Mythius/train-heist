@@ -219,6 +219,9 @@ class Ship {
     this.roll = 0;           // visual bank from strafing / turning
     this.tilt = 0;           // engine tilt: 0 = rotors up (hover), 90 = rotors forward
     this.lookPitch = -5;     // cockpit view: how far the pilot looks up/down
+    this.camDist = 34;       // chase view: how far behind the camera sits (mouse wheel zooms)
+    this.freeYaw = 0;        // free look (hold right mouse): camera turned away from the nose, degrees
+    this.freePitch = 0;
     this.view = "chase";     // "cockpit" or "chase"
     this._rotorAngle = 0;
     this._yawRate = 0;       // current turn speed, degrees/second
@@ -401,14 +404,31 @@ class Ship {
     const { forward: F, up: U, right: S } = this.frame;
     if (this.view === "cockpit") {
       const eye = this.toWorld(6.1, 0.85, 0);
-      const look = rotateAroundAxis(F, S, this.lookPitch);
-      camera.setFrame(eye, look, rotateAroundAxis(U, S, this.lookPitch));
+      const F1 = rotateAroundAxis(F, U, this.freeYaw), S1 = rotateAroundAxis(S, U, this.freeYaw);
+      const pitch = Math.max(-80, Math.min(70, this.lookPitch + this.freePitch));
+      camera.setFrame(eye, rotateAroundAxis(F1, S1, pitch), rotateAroundAxis(U, S1, pitch));
     } else {
-      const F0 = this.headingForward;
-      const eye = this.position.sub(F0.scale(34)).add(new Point(0, 11, 0));
-      const target = this.position.add(F0.scale(12)).add(new Point(0, 2, 0));
-      camera.setFrame(eye, target.sub(eye), new Point(0, 1, 0));
+      // Camera on a boom behind the ship: zoom = boom length, free look swings it around.
+      const up = new Point(0, 1, 0), F0 = this.headingForward, d = this.camDist;
+      const back = rotateAroundAxis(F0.scale(-1), up, this.freeYaw);
+      const elev = Math.max(-60, Math.min(80, 18 + this.freePitch));
+      const boom = rotateAroundAxis(back, back.cross(up).normalize(), elev);
+      const eye = this.position.add(boom.scale(d * 1.05));
+      const ahead = this.position.sub(eye); ahead.y = 0;
+      const target = this.position.add(ahead.normalize().scale(12 * d / 34)).add(new Point(0, 2, 0));
+      camera.setFrame(eye, target.sub(eye), up);
     }
+  }
+
+  /** Mouse wheel: steps > 0 zoom out, < 0 zoom in. All the way in = cockpit. */
+  zoom(steps) {
+    if (this.view === "cockpit") {
+      if (steps > 0) { this.setView("chase"); this.camDist = 14; }
+      return;
+    }
+    this.camDist *= Math.pow(1.15, steps);
+    if (this.camDist < 13) { this.setView("cockpit"); this.camDist = 14; }
+    this.camDist = Math.min(90, this.camDist);
   }
 }
 
