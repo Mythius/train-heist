@@ -4,17 +4,17 @@
 // Sleek tactical hex-carbon suit (raiders white, Theocracy black/grey), helmet
 // with two round goggles and a respirator (twin gas filters), antenna, ear
 // modules and lamp; hydrogen generator on the back with a backpack on top,
-// side water canisters, belt pouches, thigh holster, wrist display, magnetic
-// boots with glowing soles and heel thrusters, a weapon (weapons.js) on a
+// side water canisters, twin jump boosters under the backpack, belt pouches,
+// thigh holster, wrist display, magnetic boots with glowing soles, a weapon (weapons.js) on a
 // swinging power cord from the generator — and cloth (scarf, half cape or long cloak) that flaps in the wind.
 //
 // Animated: walk / run cycle, aiming (head and gun follow the look), sword
-// swings, grenade throws, jumping, boost jets, hanging on the grapple line,
+// swings, grenade throws, jumping, crouching / sneaking, sliding, boost jets, hanging on the grapple line,
 // carrying a crate, downed.
 //
 //   const rig = new SuitRig(SUIT_COLORS.raider, { cloth: "halfcape" });
 //   rig.addTo(scene);
-//   rig.update(dt, feetPosition, forward, up, { visible, speed, mode, carrying, aim, boost, dead, weapon });
+//   rig.update(dt, feetPosition, forward, up, { visible, speed, mode, carrying, aim, boost, dead, weapon, crouch, slide });
 //   (weapon: { id, swing: { p, type } | null, throwP, anim } — see Arsenal.publish)
 //
 // Body-local space: +X forward, +Y up, +Z right, feet at y = 0.
@@ -147,6 +147,13 @@ function buildSuitTorso(c) {
   b.box(-0.35, -0.34, 0.47, 0.62, -0.14, 0.14, c.joint);
   b.box(-0.356, -0.35, 0.5, 0.54, -0.025, 0.025, c.steel);
   b.box(-0.3, -0.18, 0.62, 0.64, -0.12, 0.12, c.dark);                               // rolled mat
+  // Jump boosters: two little thruster bells under the backpack's corners (boost jump).
+  for (const s of [-1, 1]) {
+    b.box(-0.32, -0.28, 0.4, 0.44, lo(s * 0.15, s * 0.2), hi(s * 0.15, s * 0.2), c.steel); // bracket
+    suitTube(b, [[0.42, 0.024, 0.024], [0.385, 0.028, 0.028], [0.35, 0.036, 0.036]], c.dark, { cx: -0.3, cz: s * 0.2, caps: false });
+    suitTube(b, [[0.43, 0.026, 0.026], [0.42, 0.026, 0.026]], c.joint, { cx: -0.3, cz: s * 0.2 });
+    suitTube(b, [[0.362, 0.026, 0.026], [0.356, 0.026, 0.026]], c.glow, { cx: -0.3, cz: s * 0.2 }); // glowing throat
+  }
   // Shoulder lights.
   b.boxPair(-0.04, 0.04, 0.5, 0.515, 0.2, 0.235, c.glow);
   return b.mesh.fixOverlaps();
@@ -498,17 +505,22 @@ class SuitRig {
       if (st.boost > 0.05) { T.th = [8, -6]; T.sh = [-12, -8]; T.bt = [-10, -10]; }
       else { T.th = [38, 12]; T.sh = [-65, -35]; T.bt = [15, 10]; }
       T.lean = -5;
+    } else if (st.slide) {
+      // Slide: low, leaning back, left leg out in front, right leg folded under.
+      T.th = [72, 28]; T.sh = [-8, -128]; T.bt = [-30, 10];
+      T.bob = -0.55; T.lean = -22;
     } else {
-      // Walk / run cycle.
-      const a = Math.min(1, speed / 4.2), run = Math.max(0, Math.min(1, (speed - 4.4) / 3));
-      this.phase += (2 * Math.PI * speed * dt) / (1.35 + 0.22 * speed);
+      // Walk / run cycle (crouched: knees bent, short sneaking steps).
+      const cr = st.crouch || 0;
+      const a = Math.min(1, speed / (cr ? 2.0 : 4.2)), run = cr ? 0 : Math.max(0, Math.min(1, (speed - 4.4) / 3));
+      this.phase += (2 * Math.PI * speed * dt) / (1.35 + 0.22 * speed - 0.5 * cr);
       const s = Math.sin(this.phase), co = Math.cos(this.phase);
-      const sw = 26 + 16 * run, k = 42 + 38 * run;
-      T.th = [s * sw * a, -s * sw * a];
-      T.sh = [-(6 + Math.max(0, co) * k * a), -(6 + Math.max(0, -co) * k * a)];
-      T.bt = [-(T.th[0] + T.sh[0]) * 0.85, -(T.th[1] + T.sh[1]) * 0.85];
-      T.bob = -0.035 * a * Math.abs(s) - 0.05 * run + Math.sin(this.time * 1.9) * 0.004;
-      T.lean = 3 * a + 10 * run;
+      const sw = (26 + 16 * run) * (1 - 0.45 * cr), k = (42 + 38 * run) * (1 - 0.6 * cr);
+      T.th = [60 * cr + s * sw * a, 60 * cr - s * sw * a];
+      T.sh = [-110 * cr - (6 + Math.max(0, co) * k * a), -110 * cr - (6 + Math.max(0, -co) * k * a)];
+      T.bt = [-(T.th[0] + T.sh[0]) * (0.85 + 0.15 * cr), -(T.th[1] + T.sh[1]) * (0.85 + 0.15 * cr)];
+      T.bob = -0.35 * cr - 0.035 * a * Math.abs(s) - 0.05 * run + Math.sin(this.time * 1.9) * 0.004;
+      T.lean = 3 * a + 10 * run + 16 * cr;
     }
     T.head = aim;
     if (st.carrying) {
@@ -590,9 +602,9 @@ class SuitRig {
       _place(this.thigh[i], th);
       _place(this.shin[i], sh);
       _place(this.boot[i], bt);
-      const fl = _child(bt, 0.03, -0.12, 0);
-      _place(this.flame[i], fl);
-      this.flame[i].scale.set(1, 0.3 + 1.7 * boost, 1);
+      // Boost jet out of the backpack booster on this side, angled down and back.
+      _place(this.flame[i], _child(torso, -0.3, 0.35, s * 0.2, -18));
+      this.flame[i].scale.set(1, 0.3 + 2.2 * boost, 1);
     }
 
     // Weapon: in the hands, or slung on the back.

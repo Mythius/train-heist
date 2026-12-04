@@ -133,7 +133,7 @@ addEventListener("keydown", (e) => {
     if (!piloting && crew.view === "first") heist.say(`Lens: ${helmet.cycle().name}`);
     else heist.say("Lenses work from inside the helmet - zoom all the way in (first person)");
   }
-  if (e.code === "KeyC" && !e.repeat) { // cycle the cloth: scarf → half cape → long cloak
+  if (e.code === "KeyB" && !e.repeat) { // cycle the cloth: scarf → half cape → long cloak
     const next = CLOTH_STYLES[(CLOTH_STYLES.indexOf(crew.rig.clothStyle) + 1) % CLOTH_STYLES.length];
     crew.setCloth(next);
     heist.say(`Cloth: ${{ scarf: "scarf", halfcape: "half cape", cloak: "long cloak" }[next]}`);
@@ -222,6 +222,7 @@ function frame(now) {
       strafe: k("KeyD") - k("KeyA"),
       run: k("ShiftLeft") || k("ShiftRight"),
       jump: jumpPressed && !usedJump ? 1 : 0,
+      crouch: k("KeyC"),
     });
     crew.cameraView(camera);
     heist._syncCrates(); // held crate follows where you are now, not last frame (no jitter on the train)
@@ -244,14 +245,17 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// Suit thrusters firing (boost jump): short cyan jets under the boots.
+// Backpack boosters firing (boost jump): two cyan jets from under the backpack, down and back.
 function drawBoost() {
   if (!crew.boostFlash) return;
-  const p = crew.position, a = crew.boostFlash / 0.35;
-  for (const [dx, dz] of [[0.12, 0.12], [-0.12, 0.12], [0.12, -0.12], [-0.12, -0.12]]) {
+  const a = crew.boostFlash / 0.35, U = crew.up, H = crew.heading, S = H.cross(U);
+  const base = crew.position.add(U.scale(1.33)).sub(H.scale(0.3));
+  for (const s of [-1, 1]) {
+    const from = base.add(S.scale(s * 0.2));
+    const to = from.sub(U.scale(0.5 + 1.1 * a)).sub(H.scale(0.25 + 0.3 * a));
     scene.beginPath();
-    scene.moveTo(p.x + dx, p.y + 0.15, p.z + dz);
-    scene.lineTo(p.x + dx * 1.5, p.y - 0.4 - 0.9 * a, p.z + dz * 1.5);
+    scene.moveTo(from.x, from.y, from.z);
+    scene.lineTo(to.x, to.y, to.z);
     scene.stroke({ stroke: `rgba(95,232,255,${(0.35 + 0.6 * a).toFixed(2)})`, lineWidth: 5 });
   }
 }
@@ -347,20 +351,21 @@ function drawHud() {
       `Train ${near.d.toFixed(0)} m away   closing ${(closing * 3.6).toFixed(0)} km/h`,
       `Mouse turn/look  Hold right-click: look around  Wheel zoom  W/S fwd/back  A/D slide  Space/Shift up/down  Q boost`,
       `E  leave the controls (autopilot holds this spot, ramp opens)`,
-      `V view  C cloth  L lens  F1 restart  Esc leave fullscreen`,
+      `V view  B cloth  L lens  F1 restart  Esc leave fullscreen`,
     );
   } else {
+    const stance = crew.slide ? "  SLIDING" : crew.sneaking ? "  SNEAKING (guards spot you closer)" : "";
     const where = crew.dead ? "dead" : crew.mode === "deck" ? (crew.plat.kind === "inside" ? crew.plat.name : `on the ${crew.plat.name}`)
       : crew.mode === "zip" ? "on the grapple line" : crew.mode === "air" ? "in the air" : "on the rock";
     const ap = hold.fixed ? "hovering here" : `holding beside the ${train.cars[hold.ci].type} car`;
     const err = holdTarget().position.sub(ship.position).length();
     lines.push(
-      `ON FOOT  ${where}`,
+      `ON FOOT  ${where}${stance}`,
       `Autopilot: ${ap} (${err.toFixed(1)} m off)   ramp ${ship.rampOpen >= 1 ? "open" : ship.rampOpen <= 0 ? "shut" : "moving"}`,
-      `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Right-click/G grapple`,
+      `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  C crouch/sneak (while running: slide)  Space jump (again in the air: boost)  Right-click/G grapple`,
       `Left-click use weapon  Q / 4-9 switch weapon  R reload   (${weaponHint()})`,
       nearCockpit() ? `E  take the controls` : `Walk to the front of the cabin and press E to fly`,
-      `V view  C cloth  L lens  F1 restart  Esc leave fullscreen`,
+      `V view  B cloth  L lens  F1 restart  Esc leave fullscreen`,
     );
   }
   lines.push(`Loot aboard: $${heist.loot.toLocaleString()} (${heist.stowed} crates)   ` +

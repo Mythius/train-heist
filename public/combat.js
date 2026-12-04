@@ -23,7 +23,7 @@ const COMBAT_SPECS = {
   shipHealth: 600,
   power: 100, powerRegen: 14,
   turret: { health: 150, turnRate: 50, interval: 5, speed: 260, spread: 0.7, range: 350, crew: 35, ship: 14 },
-  guard: { health: 60, max: 6, total: 14, every: 20, speed: 120, spread: 2.5, range: 70, crew: 5, ship: 2 },
+  guard: { health: 60, max: 6, total: 14, every: 20, speed: 120, spread: 2.5, range: 70, sneakRange: 0.5, crew: 5, ship: 2 },
   drone: { health: 30, max: 4, total: 10, every: 25, speed: 110, spread: 1.6, range: 60, crew: 5, ship: 2, top: 45 },
 };
 
@@ -267,7 +267,7 @@ class Combat {
       const m = g.m;
       if (g.dead) { m.update(dt, {}); continue; }
       let target = null;
-      if (this.crewOnFoot) target = { kind: "crew", pos: c.position.add(c.up.scale(1.1)), vel: c.mode === "deck" ? c.plat.velocity() : c.velocity };
+      if (this.crewOnFoot) target = { kind: "crew", pos: c.position.add(c.up.scale(1.1 - 0.45 * (c.crouchAmt || 0))), vel: c.mode === "deck" ? c.plat.velocity() : c.velocity };
       else if (!this.ship.destroyed && this.ship.position.sub(m.position).length() < 90) target = { kind: "ship", pos: this.ship.position, vel: this.ship.velocity };
       let forward = 0, strafe = 0;
       if (target) {
@@ -276,7 +276,9 @@ class Combat {
         if (target.kind === "crew") forward = dist > 14 ? 1 : dist < 6 ? -0.6 : 0;
         strafe = Math.sin(this.time * 0.8 + g.seed) * 0.5;
         g.cooldown -= dt;
-        if (g.cooldown <= 0 && dist < sp.range && m.mode === "deck") {
+        // Sneaking (crouched, not sliding): they only open up when you're close.
+        const range = target.kind === "crew" && c.sneaking ? sp.range * sp.sneakRange : sp.range;
+        if (g.cooldown <= 0 && dist < range && m.mode === "deck") {
           const muzzle = m.eye.sub(m.up.scale(0.3)).add(m.look.scale(0.6));
           this._fire(muzzle, m.plat.velocity(), target, { ...sp, spread: sp.spread + dist * 0.03 }, "#ff5a4a");
           g.burst++;
@@ -344,7 +346,8 @@ class Combat {
       const consider = (t, what) => { if (t != null && (hitT == null || t < hitT)) { hitT = t; hit = what; } };
       if (this.crewOnFoot) {
         const c = this.crew;
-        consider(segSphere(p0, p1, c.position.add(c.up.scale(1.0)), 0.5), "crew");
+        const cr = c.crouchAmt || 0; // crouched / sliding: a smaller, lower target
+        consider(segSphere(p0, p1, c.position.add(c.up.scale(1.0 - 0.4 * cr)), 0.5 - 0.12 * cr), "crew");
         consider(segSphere(p0, p1, c.position.add(c.up.scale(1.65)), 0.3), "crew");
       }
       if (!this.ship.destroyed) for (const x of [4, 0, -4]) consider(segSphere(p0, p1, this.ship.toWorld(x, 0, 0), 2.3), "ship");

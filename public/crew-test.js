@@ -32,7 +32,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyV") crew.view = crew.view === "first" ? "third" : "first";
   if (e.code === "KeyG") crew.fireGrapple();
   if (e.code === "KeyL" && !e.repeat && crew.view === "first") helmet.cycle();
-  if (e.code === "KeyC" && !e.repeat) crew.setCloth(CLOTH_STYLES[(CLOTH_STYLES.indexOf(crew.rig.clothStyle) + 1) % CLOTH_STYLES.length]);
+  if (e.code === "KeyB" && !e.repeat) crew.setCloth(CLOTH_STYLES[(CLOTH_STYLES.indexOf(crew.rig.clothStyle) + 1) % CLOTH_STYLES.length]);
   if (e.code === "KeyF") scene.toggleFullscreen();
 });
 addEventListener("keyup", (e) => { keys[e.code] = false; });
@@ -61,6 +61,7 @@ function frame(now) {
     strafe: k("KeyD") - k("KeyA"),
     run: k("ShiftLeft") || k("ShiftRight"),
     jump: jumpPressed ? 1 : 0,
+    crouch: k("KeyC"),
   });
   jumpPressed = false;
 
@@ -101,8 +102,8 @@ function drawHud() {
     `${where}`,
     `train ${(train.speed * 3.6).toFixed(0)} km/h   car tilt ${tilt.toFixed(0)}°${upsideDown}`,
     `${fps.toFixed(0)} fps   view: ${crew.view} person`,
-    `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Right-click/G grapple`,
-    `V view  C cloth (${crew.rig.clothStyle})  L lens  F1 back onto the train  Esc leave fullscreen`,
+    `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  C crouch (running: slide)  Space jump (again in the air: boost)  Right-click/G grapple`,
+    `V view  B cloth (${crew.rig.clothStyle})  L lens  F1 back onto the train  Esc leave fullscreen`,
   ];
   lines.forEach((t, i) => ctx.fillText(t, 20, 32 + i * 21));
 

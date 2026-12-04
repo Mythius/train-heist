@@ -22,6 +22,12 @@ const CREW_SPECS = {
   walkSpeed: 4.2,     // m/s relative to what you stand on
   runSpeed: 7.5,      // holding Shift
   carrySpeed: 2.6,    // carrying a crate (no running)
+  crouchSpeed: 2.0,   // sneaking (holding crouch)
+  crouchEye: 1.05,    // eye height crouched
+  slideEye: 0.8,      // eye height mid-slide
+  slideSpeed: 10.5,   // crouch while running: slide off at this speed (m/s)…
+  slideTime: 0.85,    //   …slowing down to a crouch over this long (s)
+  slideSteer: 1.5,    //   how much you can turn mid-slide (per second)
   jumpSpeed: 5.2,     // m/s upward (≈ 1.4 m high jump)
   boostUp: 6.0,       // boost jump: suit thrusters kick you up this fast (m/s), once per jump (≈ 4.5 m total)
   boostPush: 4.0,     //   …and this much forward, the way you're looking (m/s)
@@ -235,7 +241,43 @@ class CrewMember {
     this.position = frameWorld(plat, x, this.foot, z);
   }
 
-  get eye() { return this.position.add(this.up.scale(this.specs.eyeHeight)).add(this._blend || ZERO); }
+  get eye() { return this.position.add(this.up.scale(this.eyeHeight)).add(this._blend || ZERO); }
+  /** Eye height right now (lower when crouched or sliding). */
+  get eyeHeight() {
+    const sp = this.specs, c = this.crouchAmt || 0, s = this.slideAmt || 0;
+    return sp.eyeHeight + (sp.crouchEye - sp.eyeHeight) * c + (sp.slideEye - sp.crouchEye) * s;
+  }
+  /** Sneaking: crouched and not sliding (guards have to be closer to spot you). */
+  get sneaking() { return this.crouching && !this.slide && (this.mode === "deck" || this.mode === "ground"); }
+
+  /**
+   * Crouch / slide. Pressing crouch while running fast starts a slide along `mv`.
+   * Returns the speed to move at this frame and the direction (mv replaced mid-slide).
+   */
+  _stance(dt, mv, run, crouch, baseSpeed) {
+    const sp = this.specs;
+    const pressed = crouch && !this._crouchWas;
+    this._crouchWas = !!crouch;
+    let speed = baseSpeed;
+    if (pressed && run && !this.carrying && !this.slide && mv.length() > 0.3 && (this.moveSpeed0 || 0) > sp.walkSpeed + 0.5) {
+      this.slide = { t: 0, dir: mv.normalize() };
+    }
+    if (this.slide) {
+      const s = this.slide;
+      s.t += dt;
+      // Steer a little toward the keys (or keep going straight).
+      if (mv.length() > 0.1) s.dir = s.dir.add(mv.normalize().sub(s.dir).scale(Math.min(1, sp.slideSteer * dt))).normalize();
+      const k = Math.min(1, s.t / sp.slideTime);
+      speed = sp.slideSpeed + (sp.crouchSpeed - sp.slideSpeed) * k * k;
+      mv = s.dir;
+      if (k >= 1) this.slide = null;
+    } else if (crouch) speed = this.carrying ? Math.min(baseSpeed, sp.crouchSpeed) : sp.crouchSpeed;
+    this.crouching = !!crouch || !!this.slide;
+    const ease = 1 - Math.exp(-12 * dt);
+    this.crouchAmt = (this.crouchAmt || 0) + ((this.crouching ? 1 : 0) - (this.crouchAmt || 0)) * ease;
+    this.slideAmt = (this.slideAmt || 0) + ((this.slide ? 1 : 0) - (this.slideAmt || 0)) * ease;
+    return { speed, mv };
+  }
 
   /** Turn the head: yaw degrees (+ = left) and pitch degrees (+ = up). */
   turnHead(yawDeg, pitchDeg) {
@@ -270,8 +312,9 @@ class CrewMember {
     return h.normalize();
   }
 
-  /** input: forward (-1..1), strafe (-1..1, + = right), run (0/1), jump (0/1). */
+  /** input: forward (-1..1), strafe (-1..1, + = right), run (0/1), jump (0/1), crouch (0/1, held). */
   update(dt, input = {}) {
+    this.moveSpeed0 = this.moveSpeed; // last frame's, to know if we're running fast enough to slide
     this.moveSpeed = 0;
     if (this.dead) { this._syncMesh(dt); return; }
     if (this.boostFlash) this.boostFlash = Math.max(0, this.boostFlash - dt);
@@ -279,11 +322,18 @@ class CrewMember {
     if (this.mode === "deck") this._updateDeck(dt, input);
     else if (this.mode === "zip") this._updateZip(dt, input);
     else this._updateFree(dt, input);
+    if (this.mode === "air" || this.mode === "zip") {
+      // Off your feet: no crouch or slide (legs tuck on their own in the jump pose).
+      this.crouching = false; this.slide = null; this._crouchWas = !!input.crouch;
+      const ease = 1 - Math.exp(-12 * dt);
+      this.crouchAmt = (this.crouchAmt || 0) * (1 - ease);
+      this.slideAmt = (this.slideAmt || 0) * (1 - ease);
+    }
     this._syncMesh(dt);
   }
 
   // ---------------------------------------------------------------- on a deck
-  _updateDeck(dt, { forward = 0, strafe = 0, run = 0, jump = 0 }) {
+  _updateDeck(dt, { forward = 0, strafe = 0, run = 0, jump = 0, crouch = 0 }) {
     const sp = this.specs;
     let p = this.plat;
 
@@ -299,8 +349,9 @@ class CrewMember {
     const VL = this.viewLook, h = VL.sub(U.scale(VL.dot(U))).normalize();
     let mv = h.scale(forward).add(h.cross(U).scale(strafe));
     if (mv.length() > 1) mv = mv.normalize();
+    let speed;
+    ({ speed, mv } = this._stance(dt, mv, run, crouch, this.carrying ? sp.carrySpeed : run ? sp.runSpeed : sp.walkSpeed));
     this._faceBody(dt, mv);
-    const speed = this.carrying ? sp.carrySpeed : run ? sp.runSpeed : sp.walkSpeed;
     const dx = mv.dot(F) * speed * dt, dz = mv.dot(S) * speed * dt;
     const can = (x, z) => {
       const hh = p.deck(x, z);
@@ -309,9 +360,10 @@ class CrewMember {
     const ox = this.x, oz = this.z;
     const nx = this.x + dx, nz = this.z + dz;
     if (can(nx, nz)) { this.x = nx; this.z = nz; }
-    else if (p.canExit(nx, nz)) { this._leave(p, mv.scale(speed)); return; } // stepped off the ramp
+    else if (p.canExit(nx, nz)) { this.slide = null; this._leave(p, mv.scale(speed)); return; } // stepped off the ramp
     else if (can(nx, this.z)) this.x = nx;
     else if (can(this.x, nz)) this.z = nz;
+    else this.slide = null; // slid into something
 
     this.moveSpeed = dt > 0 ? Math.hypot(this.x - ox, this.z - oz) / dt : 0;
 
@@ -333,11 +385,13 @@ class CrewMember {
     }
 
     // Jump: leave with the platform's speed, plus the jump and how we were walking.
+    // (Mid-slide you keep the slide's speed: a slide-jump goes far.)
     if (jump && !p.noJump) this._leave(p, mv.scale(speed).add(p.up.scale(sp.jumpSpeed * (this.carrying ? 0.7 : 1))));
   }
 
   _leave(p, extra) {
     this._blend = null;
+    this.slide = null;
     this._boosts = 1;
     this.velocity = p.velocity().add(extra);
     this.mode = "air";
@@ -358,7 +412,7 @@ class CrewMember {
   }
 
   // ---------------------------------------------------------- air and ground
-  _updateFree(dt, { forward = 0, strafe = 0, run = 0, jump = 0 }) {
+  _updateFree(dt, { forward = 0, strafe = 0, run = 0, jump = 0, crouch = 0 }) {
     const sp = this.specs;
     this._airTime = (this._airTime || 0) + dt;
     this.up = this.up.add(new Point(0, 1, 0).sub(this.up).scale(1 - Math.exp(-3 * dt))).normalize();
@@ -369,10 +423,11 @@ class CrewMember {
     this._faceBody(dt, mv);
 
     if (this.mode === "ground") {
-      const speed = this.carrying ? sp.carrySpeed : run ? sp.runSpeed : sp.walkSpeed;
+      let speed;
+      ({ speed, mv } = this._stance(dt, mv, run, crouch, this.carrying ? sp.carrySpeed : run ? sp.runSpeed : sp.walkSpeed));
       this.velocity = new Point(mv.x * speed, this.velocity.y, mv.z * speed);
       this.moveSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-      if (jump) { this.velocity = this.velocity.add(new Point(0, sp.jumpSpeed, 0)); this.mode = "air"; this._airTime = 0; this._boosts = 1; }
+      if (jump) { this.velocity = this.velocity.add(new Point(0, sp.jumpSpeed, 0)); this.mode = "air"; this._airTime = 0; this._boosts = 1; this.slide = null; }
     } else if (jump && this._boosts > 0 && this._airTime > 0.1 && !this.carrying && (!this.canBoost || this.canBoost())) {
       // Boost jump: press jump again in the air — the suit thrusters fire once.
       this._boosts--;
@@ -576,6 +631,8 @@ class CrewMember {
       carrying: !!this.carrying,
       aim: Math.asin(Math.max(-1, Math.min(1, this.look.dot(this.up)))) / DEG,
       boost: (this.boostFlash || 0) / 0.35,
+      crouch: this.crouching ? 1 : 0,
+      slide: !!this.slide,
       dead: this.dead,
       weapon: this.weaponState,           // set by the Arsenal (weapons.js); guards just carry a rifle
     };
