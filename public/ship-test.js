@@ -18,32 +18,7 @@ const camera = new FreeCamera();
 if (params.get("view") === "cockpit") ship.setView("cockpit");
 
 // ---- collisions: rock (cliff + ground) and the train's cars ----
-const rock = meshProbe([cliff, ground]);
-const DIRS = [];
-for (const [x, y, z] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
-  [1, 0, 1], [1, 0, -1], [-1, 0, 1], [-1, 0, -1]]) DIRS.push(new Point(x, y, z).normalize());
-
-function collide(pos, r) {
-  let p = pos, moved = false;
-  for (const d of DIRS) {
-    const hit = rock(p, d, r);
-    if (hit != null && hit < r) { p = p.sub(d.scale(r - hit)); moved = true; }
-  }
-  // Train cars as boxes (in each car's own frame): push out along the shallowest side.
-  for (const car of train.cars) {
-    const F = car.forward, U = car.up, S = F.cross(U);
-    const rel = p.sub(car.position);
-    const x = rel.dot(F), y = rel.dot(U), z = rel.dot(S);
-    const hx = car.length / 2 + r, y0 = -1.2 - r, y1 = 6.4 + r, hz = 2.2 + r;
-    if (Math.abs(x) < hx && y > y0 && y < y1 && Math.abs(z) < hz) {
-      const pens = [[hx - Math.abs(x), F.scale(Math.sign(x) || 1)], [y1 - y, U], [y - y0, U.scale(-1)], [hz - Math.abs(z), S.scale(Math.sign(z) || 1)]];
-      pens.sort((a, b) => a[0] - b[0]);
-      p = p.add(pens[0][1].scale(pens[0][0]));
-      moved = true;
-    }
-  }
-  return moved ? p : null;
-}
+const collide = makeShipCollider(meshProbe([cliff, ground]), train);
 
 // ---- input ----
 const keys = {};

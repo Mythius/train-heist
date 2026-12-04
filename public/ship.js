@@ -53,6 +53,16 @@ const SHIP_SECTIONS = {
 const SHIP_X = { tip: 8.8, nose: 7.4, cockpit: 5.6, cabinEnd: -3.6, tail: -8.6 };
 const NACELLE_PIVOT = { x: -0.3, y: 1.65, z: 7.1 };   // wingtip, mirrored for the left side
 const ROTOR = { radius: 5.6, height: 2.05, blades: 3, revsPerSecond: 5 };
+// Rear ramp: the whole underside of the tail, hinged at the back of the cabin floor.
+const RAMP = {
+  hingeX: -3.6, hingeY: -1.4,
+  length: Math.hypot(SHIP_X.tail - SHIP_X.cabinEnd, 0.5 - -1.4), // reaches the tail's underside
+  closedAngle: -Math.atan2(0.5 - -1.4, SHIP_X.cabinEnd - SHIP_X.tail) / DEG, // tucked up under the tail
+  openAngle: 15,       // degrees below level when open
+  halfWidthHinge: 1.3, halfWidthTip: 0.35,
+  secondsToOpen: 1.6,
+};
+const CABIN_FLOOR = -1.4, CABIN_FRONT = 4.6; // you can walk up to the cockpit's back
 
 /** A panel lifted slightly off one face of a loft between two sections (always outward). */
 function sectionPanel(b, secA, xA, secB, xB, i, u0, u1, t0, t1, style) {
@@ -72,7 +82,12 @@ function buildShipBody() {
   b.loft(S.tip, X.tip, S.nose, X.nose, SC.hull, { capB: false });
   b.loft(S.nose, X.nose, S.cabin, X.cockpit, SC.hull, { capA: false, capB: false });
   b.loft(S.cabin, X.cockpit, S.cabin, X.cabinEnd, SC.hull, { capA: false, capB: false });
-  b.loft(S.cabin, X.cabinEnd, S.tail, X.tail, SC.hull, { capA: false });
+  // Tail: every side except the underside, which is the ramp (its own mesh).
+  for (let i = 1; i < S.cabin.length; i++) {
+    const j = (i + 1) % S.cabin.length, P = (x, [y, z]) => new Point(x, y, z);
+    b.face([P(X.cabinEnd, S.cabin[i]), P(X.cabinEnd, S.cabin[j]), P(X.tail, S.tail[j]), P(X.tail, S.tail[i])], SC.hull);
+  }
+  b.face(S.tail.map(([y, z]) => new Point(X.tail, y, z)), SC.hull);
 
   // Cockpit glass: top, upper chamfers, and side windows.
   for (const i of [2, 3, 4]) sectionPanel(b, S.nose, X.nose, S.cabin, X.cockpit, i, 0.06, 0.94, 0.06, 0.9, SC.glass);
@@ -81,8 +96,7 @@ function buildShipBody() {
   for (const x0 of [3.2, 1.2, -0.8]) {
     b.boxPair(x0 - 0.35, x0 + 0.35, 0.45, 0.85, 1.42, 1.47, SC.glass);
   }
-  // Rear ramp (underside of the tail) and side door.
-  sectionPanel(b, S.cabin, X.cabinEnd, S.tail, X.tail, 0, 0.1, 0.9, 0.02, 0.75, SC.trim);
+  // Side door.
   b.box(2.4, 3.9, -1.05, 0.3, 1.31, 1.5, { fill: SC.panel, stroke: SC.dark, lineWidth: 1.5 });
   // Sponsons (side fuel/gear pods), nose sensor, hydrogen glow line, nav + landing lights.
   b.boxPair(-1.6, 2.6, -1.45, -0.45, 1.3, 1.95, SC.panel);
@@ -98,6 +112,25 @@ function buildShipBody() {
   b.box(-9.0, -7.6, 1.35, 1.5, -2.95, 2.95, SC.hull);
   b.boxPair(-9.1, -7.5, 0.9, 3.5, 2.78, 2.95, SC.hull);
   b.boxPair(-9.12, -8.85, 3.1, 3.4, 2.78, 2.96, SC.nav);
+
+  // Inside: floor plate, fold-down benches along both walls, ceiling light strip.
+  b.box(X.cabinEnd, CABIN_FRONT, CABIN_FLOOR, CABIN_FLOOR + 0.03, -1.2, 1.2, SC.trim);
+  b.boxPair(-3.0, 3.8, CABIN_FLOOR, -0.95, 0.95, 1.25, SC.panel);   // bench
+  b.boxPair(-3.0, 3.8, -0.95, 0.1, 1.25, 1.3, SC.dark);             // bench back
+  b.box(-3.4, 4.4, 1.36, 1.39, -0.12, 0.12, SC.glow);              // light strip
+  b.box(CABIN_FRONT, CABIN_FRONT + 0.05, CABIN_FLOOR, 0.9, -1.3, -0.6, SC.dark); // cockpit bulkhead
+  b.box(CABIN_FRONT, CABIN_FRONT + 0.05, CABIN_FLOOR, 0.9, 0.6, 1.3, SC.dark);
+  return b.mesh.changed();
+}
+
+/** The rear ramp. Local: hinge at the origin, ramp runs along -X, walk surface at y = 0. */
+function buildRamp() {
+  const b = new CarBuilder(SC.hull);
+  const w0 = RAMP.halfWidthHinge, w1 = RAMP.halfWidthTip, L = RAMP.length;
+  b.loft([[-0.12, -w0], [-0.12, w0], [0, w0], [0, -w0]], 0, [[-0.12, -w1], [-0.12, w1], [0, w1], [0, -w1]], -L, SC.hull);
+  // Walk surface: dark grip plate, cyan light along the tip.
+  b.face([[-0.2, 0.01, -w0 + 0.15], [-0.2, 0.01, w0 - 0.15], [-L + 0.2, 0.01, w1 - 0.08], [-L + 0.2, 0.01, -w1 + 0.08]], SC.trim);
+  b.face([[-L + 0.05, 0.015, -w1 + 0.05], [-L + 0.05, 0.015, w1 - 0.05], [-L + 0.25, 0.015, w1 - 0.05], [-L + 0.25, 0.015, -w1 + 0.05]], SC.glow);
   return b.mesh.changed();
 }
 
@@ -191,16 +224,20 @@ class Ship {
     this._yawRate = 0;       // current turn speed, degrees/second
     this._pendingYaw = 0;    // mouse turn asked for but not turned yet
     this._stick = { forward: 0, strafe: 0, lift: 0 }; // smoothed controls
+    this.rampOpen = 0;       // 0 = closed, 1 = open
+    this.rampTarget = 0;     // set to 1 to open, 0 to close
 
     this.body = buildShipBody();
     this.cockpit = buildCockpit();
     this.cockpit.visible = false;
     this.nacelles = [buildNacelle(), buildNacelle()];
     this.rotors = [buildRotor(), buildRotor()];
+    this.ramp = buildRamp();
+    this.platform = makeShipPlatform(this);
     this.place();
   }
 
-  get meshes() { return [this.body, this.cockpit, ...this.nacelles, ...this.rotors]; }
+  get meshes() { return [this.body, this.ramp, this.cockpit, ...this.nacelles, ...this.rotors]; }
   addTo(scene) { for (const m of this.meshes) scene.add(m); }
   removeFrom(scene) { for (const m of this.meshes) scene.remove(m); }
 
@@ -281,6 +318,8 @@ class Ship {
     const sf = Math.min(1, speedFrac);
     this.tilt += (sf * sf * (3 - 2 * sf) * 75 - this.tilt) * (1 - Math.exp(-1.2 * dt));
     this._rotorAngle = (this._rotorAngle + ROTOR.revsPerSecond * 360 * dt) % 360;
+    const rampStep = dt / RAMP.secondsToOpen;
+    this.rampOpen = Math.max(0, Math.min(1, this.rampOpen + Math.sign(this.rampTarget - this.rampOpen) * rampStep));
     this.place();
   }
 
@@ -303,6 +342,8 @@ class Ship {
     const { forward: F, up: U, right: S } = this.frame;
     setMeshFrame(this.body, this.position, F, U);
     setMeshFrame(this.cockpit, this.position, F, U);
+    const a = this.rampAngle;
+    setMeshFrame(this.ramp, this.toWorld(RAMP.hingeX, RAMP.hingeY, 0), rotateAroundAxis(F, S, a), rotateAroundAxis(U, S, a));
     const t = this.tilt * DEG;
     const nu = U.scale(Math.cos(t)).add(F.scale(Math.sin(t)));   // rotor axis
     const nf = F.scale(Math.cos(t)).sub(U.scale(Math.sin(t)));
@@ -312,6 +353,47 @@ class Ship {
       const spin = side * this._rotorAngle; // the two rotors turn opposite ways
       setMeshFrame(this.rotors[k], p.add(nu.scale(ROTOR.height)), rotateAroundAxis(nf, nu, spin), nu);
     });
+  }
+
+  /** Ramp angle in degrees: + = tip below level. */
+  get rampAngle() {
+    const t = this.rampOpen * this.rampOpen * (3 - 2 * this.rampOpen); // ease in/out
+    return RAMP.closedAngle + (RAMP.openAngle - RAMP.closedAngle) * t;
+  }
+  /** Ship-local x of the ramp's tip. */
+  get rampTipX() { return RAMP.hingeX - RAMP.length * Math.cos(this.rampAngle * DEG); }
+
+  /** Floor height inside the ship (ship-local), or null where you can't stand. */
+  deckHeight(x, z) {
+    if (x > CABIN_FRONT) return null;
+    if (x >= RAMP.hingeX) return Math.abs(z) <= 0.9 ? CABIN_FLOOR : null;
+    if (this.rampOpen < 0.95) return null; // closed ramp = back wall
+    const a = this.rampAngle * DEG, d = (RAMP.hingeX - x) / Math.cos(a);
+    if (d > RAMP.length) return null;
+    const half = RAMP.halfWidthHinge + (RAMP.halfWidthTip - RAMP.halfWidthHinge) * (d / RAMP.length) - 0.1;
+    if (Math.abs(z) > Math.min(0.9, half)) return null;
+    return RAMP.hingeY - d * Math.sin(a);
+  }
+
+  /**
+   * Fly itself: hold `target` = { position, velocity, yaw } (e.g. a spot beside a
+   * moving train). Used when the pilot leaves the controls; later by AI pilots.
+   */
+  autopilot(dt, target, collide = null) {
+    const sp = this.specs, clamp = (v) => Math.max(-1, Math.min(1, v));
+    const err = target.position.sub(this.position);
+    let corr = err.scale(0.9);
+    if (corr.length() > 25) corr = corr.normalize().scale(25);
+    const want = target.velocity.add(corr);
+    const F = this.headingForward, R = this.headingRight;
+    const f = want.dot(F), s = want.dot(R);
+    const boost = f > sp.maxSpeed ? 1 : 0;
+    const forward = f >= 0 ? clamp(f / (boost ? sp.boostSpeed : sp.maxSpeed)) : clamp(f / sp.reverseSpeed);
+    const dYaw = ((((target.yaw - this.yaw) % 360) + 540) % 360) - 180;
+    this.update(dt, {
+      forward, strafe: clamp(s / sp.strafeSpeed), lift: clamp(want.y / sp.climbSpeed),
+      turn: clamp(dYaw / 15), boost,
+    }, collide);
   }
 
   /** Aims a FreeCamera from the pilot's seat, or from behind the ship. */
@@ -328,4 +410,53 @@ class Ship {
       camera.setFrame(eye, target.sub(eye), new Point(0, 1, 0));
     }
   }
+}
+
+/**
+ * The ship as something crew can stand in (same shape of object as a train car's
+ * platform in crew.js): frame, velocity, floor, where a grapple line lands, and
+ * where you can step off (the end of the open ramp).
+ */
+function makeShipPlatform(ship) {
+  return {
+    kind: "ship", name: "ship",
+    get position() { return ship.position; },
+    get forward() { return ship.frame.forward; },
+    get up() { return ship.frame.up; },
+    velocity: () => ship.velocity,
+    deck: (x, z) => ship.deckHeight(x, z),
+    bounds: { x0: SHIP_X.tail - 0.4, x1: SHIP_X.tip, y0: -3.0, y1: 1.8, z: 1.5 }, // includes the lowered ramp
+    // A grapple line hooked anywhere on the ship pulls you to the ramp — if it's open.
+    landingSpot: () => (ship.rampOpen > 0.95 ? { x: ship.rampTipX + 0.6, z: 0 } : null),
+    canExit: (x) => ship.rampOpen > 0.95 && x < ship.rampTipX + 0.05,
+  };
+}
+
+/**
+ * Collision for a ship: `solid` = meshProbe of the rock, plus the train's cars as
+ * boxes. Returns collide(position, radius) for Ship.update.
+ */
+function makeShipCollider(solid, train) {
+  const dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
+    [1, 0, 1], [1, 0, -1], [-1, 0, 1], [-1, 0, -1]].map(([x, y, z]) => new Point(x, y, z).normalize());
+  return function collide(pos, r) {
+    let p = pos, moved = false;
+    for (const d of dirs) {
+      const hit = solid(p, d, r);
+      if (hit != null && hit < r) { p = p.sub(d.scale(r - hit)); moved = true; }
+    }
+    for (const car of train ? train.cars : []) {
+      const F = car.forward, U = car.up, S = F.cross(U);
+      const rel = p.sub(car.position);
+      const x = rel.dot(F), y = rel.dot(U), z = rel.dot(S);
+      const hx = car.length / 2 + r, y0 = -1.2 - r, y1 = 6.4 + r, hz = 2.2 + r;
+      if (Math.abs(x) < hx && y > y0 && y < y1 && Math.abs(z) < hz) {
+        const pens = [[hx - Math.abs(x), F.scale(Math.sign(x) || 1)], [y1 - y, U], [y - y0, U.scale(-1)], [hz - Math.abs(z), S.scale(Math.sign(z) || 1)]];
+        pens.sort((a, b) => a[0] - b[0]);
+        p = p.add(pens[0][1].scale(pens[0][0]));
+        moved = true;
+      }
+    }
+    return moved ? p : null;
+  };
 }

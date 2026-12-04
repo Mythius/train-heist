@@ -1,15 +1,16 @@
 // =============================================================================
 // crew-test.js — walk on the moving train in magnetic boots (open /crew-test.html).
 // World: test-world.js. Click to grab the mouse.
-//   Mouse: look    W/A/S/D: walk    Shift: run    Space: jump
+//   Mouse: look    W/A/S/D: walk    Shift: run    Space: jump    Right-click / G: grapple
 //   V: first / third person    R: back onto the train    F: fullscreen
 // URL: ?at=330 puts the train just before the upside-down section, ?car=3 picks a car.
 // =============================================================================
 
-const crew = new CrewMember({ train, solid: meshProbe([cliff, ground]) });
+const carPlatforms = makeCarPlatforms(train);
+const crew = new CrewMember({ platforms: carPlatforms, solid: meshProbe([cliff, ground]) });
 crew.addTo(scene);
 const startCar = Math.min(train.cars.length - 1, Number(params.get("car") ?? 2));
-crew.placeOnCar(startCar, 0, 0);
+crew.placeOn(carPlatforms[startCar]);
 if (params.get("view") === "third") crew.view = "third";
 const camera = new FreeCamera();
 
@@ -21,11 +22,16 @@ addEventListener("keydown", (e) => {
   keys[e.code] = true;
   if (e.code === "Space") e.preventDefault();
   if (e.code === "KeyV") crew.view = crew.view === "first" ? "third" : "first";
-  if (e.code === "KeyR") crew.placeOnCar(startCar, 0, 0);
+  if (e.code === "KeyR") crew.placeOn(carPlatforms[startCar]);
+  if (e.code === "KeyG") crew.fireGrapple();
   if (e.code === "KeyF") scene.toggleFullscreen();
 });
 addEventListener("keyup", (e) => { keys[e.code] = false; });
-canvas.addEventListener("click", () => { if (document.pointerLockElement !== canvas) canvas.requestPointerLock(); });
+canvas.addEventListener("mousedown", (e) => {
+  if (document.pointerLockElement !== canvas) { canvas.requestPointerLock(); return; }
+  if (e.button === 2) crew.fireGrapple();
+});
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 document.addEventListener("mousemove", (e) => {
   if (document.pointerLockElement !== canvas) return;
   crew.turnHead(-e.movementX * 0.12, -e.movementY * 0.12);
@@ -50,29 +56,40 @@ function frame(now) {
 
   crew.cameraView(camera);
   drawSnow(camera, dt);
+  drawGrapple(crew);
   scene.drawFrom(camera);
   drawHud();
   requestAnimationFrame(frame);
 }
 
+// ---- grapple line ----
+function drawGrapple(c) {
+  const line = c.grappleLine();
+  if (!line) return;
+  scene.beginPath();
+  scene.moveTo(line[0].x, line[0].y, line[0].z);
+  scene.lineTo(line[1].x, line[1].y, line[1].z);
+  scene.stroke({ stroke: "#1b1f24", lineWidth: 3 });
+}
+
 // ---- HUD ----
 function drawHud() {
   const ctx = scene.ctx, W = canvas.width, H = canvas.height;
-  const car = crew.carObj;
-  const where = crew.mode === "deck" ? `boots locked on the ${car.type} car (car ${crew.car + 1} of ${train.cars.length})`
-    : crew.mode === "air" ? "in the air" : "on the rock";
+  const car = crew.plat && crew.plat.kind === "car" ? train.cars[crew.plat.ci] : null;
+  const where = crew.mode === "deck" ? `boots locked on the ${crew.plat.name}${car ? ` (car ${crew.plat.ci + 1} of ${train.cars.length})` : ""}`
+    : crew.mode === "zip" ? "on the grapple line" : crew.mode === "air" ? "in the air" : "on the rock";
   const upsideDown = car && car.up.y < 0 ? "   UPSIDE DOWN" : "";
   const tilt = car ? Math.acos(Math.max(-1, Math.min(1, car.up.y))) / DEG : 0;
 
   ctx.font = "14px monospace";
   ctx.fillStyle = "rgba(10,14,20,0.55)";
-  ctx.fillRect(10, 10, 470, 130);
+  ctx.fillRect(10, 10, 560, 130);
   ctx.fillStyle = "#e8f6ff";
   const lines = [
     `${where}`,
     `train ${(train.speed * 3.6).toFixed(0)} km/h   car tilt ${tilt.toFixed(0)}°${upsideDown}`,
     `${fps.toFixed(0)} fps   view: ${crew.view} person`,
-    `Mouse look  W/A/S/D walk  Shift run  Space jump`,
+    `Mouse look  W/A/S/D walk  Shift run  Space jump  Right-click/G grapple`,
     `V view  R back onto the train  F fullscreen`,
   ];
   lines.forEach((t, i) => ctx.fillText(t, 20, 32 + i * 21));

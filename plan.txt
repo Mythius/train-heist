@@ -269,7 +269,13 @@ BUILD ORDER (small steps, each one playable):
   across the couplers, climbs hatches/lockers/turrets), leans and flips
   with it, can't walk off the side; jumping can carry you off (fall =
   death). White raider suit model. Test page: /crew-test.html.
-  Next: ramp jump + grapple from the ship, autopilot, doors, cargo, winch.
+  STATUS (2026-12-03): Step 3 parts 2+3 built. Ship has a working rear
+  ramp and a cabin you can walk in. E leaves the controls: autopilot
+  holds the ship's spot beside the train and the ramp opens. Walk off
+  the ramp, or grapple (right-click / G) onto a car; grapple the open
+  ramp to get back; E at the front of the cabin to fly again.
+  Test page: /heist-test.html (the whole loop).
+  Next: doors (hack / cut / blow), cargo crates, carrying, winch.
 
   TRACK FORMAT (how the world's rails and the train fit together):
     A track is a list of points the rail passes through, in order:

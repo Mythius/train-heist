@@ -2,12 +2,17 @@
 // crew.js — a crew member on foot (first person), with MAGNETIC BOOTS.
 //
 // Three ways to be:
-//   "deck"   boots locked to a train car's steel. You walk on the car's roof and
-//            lean / flip with it (even upside down). You can't walk off the side;
-//            only jumping (or later, getting hit) takes you off.
+//   "deck"   boots locked to a "platform": a train car's roof or the ship's cabin
+//            and ramp. You walk on it and lean / flip with it (even upside down).
+//            You can't walk off a car's side; only jumping (or later, getting hit)
+//            takes you off. The ship's open ramp you can walk off the end of.
 //   "air"    falling / jumping. Keeps the train's speed, a little air drag,
 //            gravity. Touching a car roof locks the boots on again.
 //   "ground" standing on rock / snow (not the train).
+//   "zip"    being pulled along a grapple line.
+//
+// Grapple line: fire it at a train car (or the ship's open ramp), it hooks on and
+// pulls you in; you land with boots locked. Fire again / jump to let go.
 //
 // Needs: 3d.js, train.js (Train, CAR_GAP, CarBuilder, setMeshFrame,
 // rotateAroundAxis).
@@ -23,6 +28,9 @@ const CREW_SPECS = {
   climb: 2.5,         // tallest step / ledge you can climb onto, metres
   eyeHeight: 1.7,
   deadlyFall: 22,     // landing on rock faster than this (m/s) kills you
+  grappleRange: 80,   // metres
+  grappleShot: 160,   // how fast the hook flies out, m/s
+  zipSpeed: 20,       // how fast the line pulls you in, m/s (on top of the target's own speed)
 };
 
 // -----------------------------------------------------------------------------
@@ -85,7 +93,7 @@ const CAR_DECKS = {
 };
 
 /**
- * Deck height on car `ci` of `train` at local (x, z), including the half-gap
+ * Deck height on car `ci` of `train` at local (x, z), including the gap
  * toward each neighbour (the deck height there is the car's end height).
  */
 function deckHeight(train, ci, x, z) {
@@ -99,20 +107,62 @@ function deckHeight(train, ci, x, z) {
   return deck(x, z);
 }
 
-/** Car-local coordinates of a world point. */
-function carLocal(car, p) {
-  const S = car.forward.cross(car.up), rel = p.sub(car.position);
-  return { x: rel.dot(car.forward), y: rel.dot(car.up), z: rel.dot(S) };
+/** Local coordinates of a world point in anything with position/forward/up (a car, a platform). */
+function frameLocal(f, p) {
+  const S = f.forward.cross(f.up), rel = p.sub(f.position);
+  return { x: rel.dot(f.forward), y: rel.dot(f.up), z: rel.dot(S) };
 }
-/** World point from car-local coordinates. */
-function carWorld(car, x, y, z) {
-  const S = car.forward.cross(car.up);
-  return car.position.add(car.forward.scale(x)).add(car.up.scale(y)).add(S.scale(z));
+/** World point from local coordinates in anything with position/forward/up. */
+function frameWorld(f, x, y, z) {
+  const S = f.forward.cross(f.up);
+  return f.position.add(f.forward.scale(x)).add(f.up.scale(y)).add(S.scale(z));
 }
 /** Re-express vector v from one frame (F0,U0) in another (F1,U1) — "carry it along". */
 function carryVector(v, F0, U0, F1, U1) {
   const S0 = F0.cross(U0), S1 = F1.cross(U1);
   return F1.scale(v.dot(F0)).add(U1.scale(v.dot(U0))).add(S1.scale(v.dot(S0)));
+}
+
+// -----------------------------------------------------------------------------
+// Platforms: anything crew can lock their boots onto. A platform has
+//   position / forward / up   its frame right now (world)
+//   velocity()                how fast it's moving (world)
+//   deck(x, z)                floor height in its local space, or null
+//   bounds {x0,x1,y0,y1,z}    box a grapple line can hook onto (local)
+//   landingSpot(hitLocal)     where a grapple line pulls you to → {x, z}, or null
+//   canExit(x, z)             true where you may step off the edge (ramp end)
+//   front / back / mid        (train cars) neighbours, and where the gap's middle is
+// The ship's platform is made in ship.js.
+// -----------------------------------------------------------------------------
+function makeCarPlatforms(train) {
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const plats = train.cars.map((car, ci) => ({
+    kind: "car", name: `${car.type} car`, ci,
+    get position() { return car.position; },
+    get forward() { return car.forward; },
+    get up() { return car.up; },
+    velocity: () => car.forward.scale(train.speed),
+    deck: (x, z) => deckHeight(train, ci, x, z),
+    bounds: { x0: -car.length / 2, x1: car.length / 2, y0: 0.9, y1: 6.4, z: 2.1 },
+    landingSpot: (l) => ({ x: clamp(l.x, -car.length / 2 + 0.6, car.length / 2 - 0.6), z: clamp(l.z, -1.1, 1.1) }),
+    canExit: () => false, // magnetic boots: you don't walk off a train car
+    mid: car.length / 2 + CAR_GAP / 2,
+  }));
+  plats.forEach((p, i) => { p.front = plats[i - 1] || null; p.back = plats[i + 1] || null; });
+  return plats;
+}
+
+/** Ray (local origin o, direction d) against a platform's bounds box → distance or null. */
+function rayBounds(o, d, b) {
+  let t0 = 0, t1 = Infinity;
+  for (const [oo, dd, lo, hi] of [[o.x, d.x, b.x0, b.x1], [o.y, d.y, b.y0, b.y1], [o.z, d.z, -b.z, b.z]]) {
+    if (Math.abs(dd) < 1e-9) { if (oo < lo || oo > hi) return null; continue; }
+    let a = (lo - oo) / dd, c = (hi - oo) / dd;
+    if (a > c) [a, c] = [c, a];
+    t0 = Math.max(t0, a); t1 = Math.min(t1, c);
+    if (t0 > t1) return null;
+  }
+  return t0 > 0 ? t0 : null; // starting inside doesn't count
 }
 
 // -----------------------------------------------------------------------------
@@ -162,46 +212,47 @@ function buildSuitMesh(colors = SUIT_COLORS.raider) {
 // -----------------------------------------------------------------------------
 // CrewMember
 // -----------------------------------------------------------------------------
+const ZERO = new Point(0, 0, 0);
+
 class CrewMember {
   /**
-   * options: train (the Train they can stand on), solid (a probe from meshProbe —
-   * the rock and ground), specs, colors.
+   * options: platforms (what boots can lock onto: makeCarPlatforms(train), plus
+   * ship.platform), solid (meshProbe of rock + ground), specs, colors.
    */
-  constructor({ train, solid = null, specs = CREW_SPECS, colors = SUIT_COLORS.raider } = {}) {
-    this.train = train;
+  constructor({ platforms = [], solid = null, specs = CREW_SPECS, colors = SUIT_COLORS.raider } = {}) {
+    this.platforms = platforms;
     this.solid = solid;
     this.specs = specs;
-    this.mode = "air";
+    this.mode = "air";                    // "deck" | "air" | "ground" | "zip"
     this.position = new Point(0, 0, 0);   // feet, world
-    this.velocity = new Point(0, 0, 0);   // world (air / ground modes)
+    this.velocity = new Point(0, 0, 0);   // world (air / ground / zip)
     this.look = new Point(1, 0, 0);       // where the eyes point, world
     this.up = new Point(0, 1, 0);         // which way is "up" for the body (smoothed)
     this.view = "first";                  // "first" or "third"
     this.dead = false;
     this.lastLanding = 0;                 // m/s of the last landing on rock
-    // Deck state.
-    this.car = -1; this.x = 0; this.z = 0; this.foot = 0;
-    this._frame = null;                   // last car frame, to carry the look along
+    // Deck state: the platform under the boots and where on it.
+    this.plat = null; this.x = 0; this.z = 0; this.foot = 0;
+    this._frame = null;                   // its last frame, to carry the look along
+    this._blend = null;                   // camera smoothing when stepping between cars
+    this.grapple = null;
     this.mesh = buildSuitMesh(colors);
   }
 
   addTo(scene) { scene.add(this.mesh); this._syncMesh(); }
 
-  /** Put the boots on car `ci` at local (x, z), looking along the train. */
-  placeOnCar(ci, x = 0, z = 0) {
-    const car = this.train.cars[ci];
-    this.mode = "deck"; this.dead = false; this._blend = null;
-    this.car = ci; this.x = x; this.z = z;
-    this.foot = deckHeight(this.train, ci, x, z) ?? 5;
-    this.look = car.forward; this.up = car.up;
-    this._frame = { F: car.forward, U: car.up };
-    this.position = carWorld(car, x, this.foot, z);
+  /** Lock the boots onto `plat` at local (x, z). Look along it unless `look` is given. */
+  placeOn(plat, x = 0, z = 0, look = null) {
+    this.mode = "deck"; this.dead = false; this._blend = null; this.grapple = null;
+    this.plat = plat; this.x = x; this.z = z;
+    this.foot = plat.deck(x, z) ?? 0;
+    this.look = (look || plat.forward).normalize();
+    if (!look) this.up = plat.up;
+    this._frame = { F: plat.forward, U: plat.up };
+    this.position = frameWorld(plat, x, this.foot, z);
   }
 
-  get carObj() { return this.mode === "deck" ? this.train.cars[this.car] : null; }
-
-  /** Velocity of the train car under you (world), assuming it runs at train.speed. */
-  carVelocity(car) { return car.forward.scale(this.train.speed); }
+  get eye() { return this.position.add(this.up.scale(this.specs.eyeHeight)).add(this._blend || ZERO); }
 
   /** Turn the head: yaw degrees (+ = left) and pitch degrees (+ = up). */
   turnHead(yawDeg, pitchDeg) {
@@ -214,7 +265,7 @@ class CrewMember {
     this.look = L.normalize();
   }
 
-  /** Flat heading (look with the up part removed) and right. */
+  /** Flat heading (look with the body-up part removed). */
   get heading() {
     const U = this.up;
     let h = this.look.sub(U.scale(this.look.dot(U)));
@@ -222,95 +273,95 @@ class CrewMember {
     return h.normalize();
   }
 
-  /**
-   * input: forward (-1..1), strafe (-1..1, + = right), run (0/1), jump (0/1).
-   */
+  /** input: forward (-1..1), strafe (-1..1, + = right), run (0/1), jump (0/1). */
   update(dt, input = {}) {
     if (this.dead) { this._syncMesh(); return; }
+    this._updateGrapple(dt);
     if (this.mode === "deck") this._updateDeck(dt, input);
+    else if (this.mode === "zip") this._updateZip(dt, input);
     else this._updateFree(dt, input);
     this._syncMesh();
   }
 
+  // ---------------------------------------------------------------- on a deck
   _updateDeck(dt, { forward = 0, strafe = 0, run = 0, jump = 0 }) {
-    const sp = this.specs, train = this.train;
-    let car = train.cars[this.car];
+    const sp = this.specs;
+    let p = this.plat;
 
-    // The car turned / leaned / flipped since last frame: carry our view with it.
-    if (this._frame) this.look = carryVector(this.look, this._frame.F, this._frame.U, car.forward, car.up).normalize();
-    this.up = this.up.add(car.up.sub(this.up).scale(1 - Math.exp(-12 * dt))).normalize();
+    // The platform turned / leaned / flipped since last frame: carry our view with it.
+    if (this._frame) this.look = carryVector(this.look, this._frame.F, this._frame.U, p.forward, p.up).normalize();
+    this.up = this.up.add(p.up.sub(this.up).scale(1 - Math.exp(-12 * dt))).normalize();
 
-    // Walk in the car's own x/z.
-    const U = car.up, S = car.forward.cross(U);
+    // Walk in the platform's own x/z.
+    const U = p.up, F = p.forward, S = F.cross(U);
     const h = this.look.sub(U.scale(this.look.dot(U))).normalize();
-    const r = h.cross(U);
-    let mv = h.scale(forward).add(r.scale(strafe));
+    let mv = h.scale(forward).add(h.cross(U).scale(strafe));
     if (mv.length() > 1) mv = mv.normalize();
     const speed = run ? sp.runSpeed : sp.walkSpeed;
-    const dx = mv.dot(car.forward) * speed * dt, dz = mv.dot(S) * speed * dt;
+    const dx = mv.dot(F) * speed * dt, dz = mv.dot(S) * speed * dt;
     const can = (x, z) => {
-      const hh = deckHeight(train, this.car, x, z);
-      return hh != null && hh - this.foot <= sp.climb ? hh : null;
+      const hh = p.deck(x, z);
+      return hh != null && hh - this.foot <= sp.climb;
     };
-    if (can(this.x + dx, this.z + dz) != null) { this.x += dx; this.z += dz; }
-    else if (can(this.x + dx, this.z) != null) this.x += dx;
-    else if (can(this.x, this.z + dz) != null) this.z += dz;
+    const nx = this.x + dx, nz = this.z + dz;
+    if (can(nx, nz)) { this.x = nx; this.z = nz; }
+    else if (p.canExit(nx, nz)) { this._leave(p, mv.scale(speed)); return; } // stepped off the ramp
+    else if (can(nx, this.z)) this.x = nx;
+    else if (can(this.x, nz)) this.z = nz;
 
-    // Crossed the middle of a gap → step onto the next car.
-    const mid = car.length / 2 + CAR_GAP / 2;
-    if (this.x > mid && this.car > 0) {
-      this._switchCar(this.car - 1);
-    } else if (this.x < -mid && this.car < train.cars.length - 1) {
-      this._switchCar(this.car + 1);
+    // Train cars: crossed the middle of a gap → step onto the next car.
+    if (p.mid) {
+      if (this.x > p.mid && p.front) this._switchPlat(p.front);
+      else if (this.x < -p.mid && p.back) this._switchPlat(p.back);
+      p = this.plat;
     }
-    car = train.cars[this.car];
 
     // Feet follow the surface (quick up when climbing, quicker down).
-    const target = deckHeight(train, this.car, this.x, this.z) ?? this.foot;
-    const k = target > this.foot ? 10 : 18;
-    this.foot += (target - this.foot) * (1 - Math.exp(-k * dt));
-    this.position = carWorld(car, this.x, this.foot, this.z);
-    this._frame = { F: car.forward, U: car.up };
+    const target = p.deck(this.x, this.z) ?? this.foot;
+    this.foot += (target - this.foot) * (1 - Math.exp(-(target > this.foot ? 10 : 18) * dt));
+    this.position = frameWorld(p, this.x, this.foot, this.z);
+    this._frame = { F: p.forward, U: p.up };
     if (this._blend) {
       this._blend = this._blend.scale(Math.exp(-10 * dt));
       if (this._blend.length() < 0.01) this._blend = null;
     }
 
-    if (jump) {
-      this._blend = null;
-      // Leave the train: keep its speed, plus the jump and how we were walking.
-      this.velocity = this.carVelocity(car).add(car.up.scale(sp.jumpSpeed)).add(mv.scale(speed));
-      this.mode = "air";
-      this._frame = null;
-      this._airTime = 0;
-    }
+    // Jump: leave with the platform's speed, plus the jump and how we were walking.
+    if (jump) this._leave(p, mv.scale(speed).add(p.up.scale(sp.jumpSpeed)));
   }
 
-  _switchCar(ci) {
+  _leave(p, extra) {
+    this._blend = null;
+    this.velocity = p.velocity().add(extra);
+    this.mode = "air";
+    this.plat = null;
+    this._frame = null;
+    this._airTime = 0;
+  }
+
+  _switchPlat(to) {
     // Neighbouring cars can be rolled differently (mid-flip), so keep our place on
     // the roof (side position + height) and only re-measure how far along we are.
     // The small jump in the world is smoothed out for the camera.
-    const from = this.train.cars[this.car], to = this.train.cars[ci];
-    const p = carWorld(from, this.x, this.foot, this.z);
-    const l = carLocal(to, p);
-    this.car = ci; this.x = l.x;
-    this._blend = p.sub(carWorld(to, this.x, this.foot, this.z)).add(this._blend || new Point(0, 0, 0));
+    const p = frameWorld(this.plat, this.x, this.foot, this.z);
+    this.plat = to;
+    this.x = frameLocal(to, p).x;
+    this._blend = p.sub(frameWorld(to, this.x, this.foot, this.z)).add(this._blend || ZERO);
     this._frame = { F: to.forward, U: to.up }; // the look stays where it is in the world
   }
 
+  // ---------------------------------------------------------- air and ground
   _updateFree(dt, { forward = 0, strafe = 0, run = 0, jump = 0 }) {
     const sp = this.specs;
     this._airTime = (this._airTime || 0) + dt;
-    // Body rights itself to world up.
     this.up = this.up.add(new Point(0, 1, 0).sub(this.up).scale(1 - Math.exp(-3 * dt))).normalize();
-    const h = this.heading, r = h.cross(this.up);
-    let mv = h.scale(forward).add(r.scale(strafe));
+    const h = this.heading;
+    let mv = h.scale(forward).add(h.cross(this.up).scale(strafe));
     if (mv.length() > 1) mv = mv.normalize();
 
     if (this.mode === "ground") {
       const speed = run ? sp.runSpeed : sp.walkSpeed;
-      const want = new Point(mv.x * speed, 0, mv.z * speed);
-      this.velocity = new Point(want.x, this.velocity.y, want.z);
+      this.velocity = new Point(mv.x * speed, this.velocity.y, mv.z * speed);
       if (jump) { this.velocity = this.velocity.add(new Point(0, sp.jumpSpeed, 0)); this.mode = "air"; this._airTime = 0; }
     } else {
       // Air: gravity, a little drag (the train pulls away from you), slight steering.
@@ -319,23 +370,20 @@ class CrewMember {
         .add(new Point(mv.x, 0, mv.z).scale(sp.airControl * dt));
     }
 
-    const old = this.position;
-    let next = old.add(this.velocity.scale(dt));
+    let next = this.position.add(this.velocity.scale(dt));
 
-    // Landing on a train car: boots lock on.
+    // Landing on a platform: boots lock on.
     if (this.mode === "air" && this._airTime > 0.15) {
-      const train = this.train;
-      for (let ci = 0; ci < train.cars.length; ci++) {
-        const car = train.cars[ci];
-        const l = carLocal(car, next);
-        if (Math.abs(l.x) > car.length / 2 + CAR_GAP) continue;
-        const d = deckHeight(train, ci, l.x, l.z);
+      for (const p of this.platforms) {
+        const l = frameLocal(p, next), b = p.bounds;
+        if (l.x < b.x0 - CAR_GAP || l.x > b.x1 + CAR_GAP) continue;
+        const d = p.deck(l.x, l.z);
         if (d == null) continue;
-        const relUp = this.velocity.sub(this.carVelocity(car)).dot(car.up);
+        const relUp = this.velocity.sub(p.velocity()).dot(p.up);
         if (l.y <= d + 0.05 && l.y > d - 1.2 && relUp <= 0.5) {
-          this.mode = "deck"; this.car = ci; this.x = l.x; this.z = l.z; this.foot = l.y;
-          this._frame = { F: car.forward, U: car.up };
-          this.position = carWorld(car, l.x, l.y, l.z);
+          this.mode = "deck"; this.plat = p; this.x = l.x; this.z = l.z; this.foot = l.y;
+          this._frame = { F: p.forward, U: p.up };
+          this.position = frameWorld(p, l.x, l.y, l.z);
           return;
         }
       }
@@ -345,34 +393,125 @@ class CrewMember {
     if (this.solid) {
       const down = new Point(0, -1, 0);
       const probeFrom = next.add(new Point(0, 1.0, 0));
-      const hit = this.solid(probeFrom, down, 1.0 + 0.6);
-      if (hit != null && hit <= 1.0 + 0.02 && this.velocity.y <= 0) {
-        // Stand on it.
-        next = probeFrom.add(down.scale(hit));
+      const hit = this.solid(probeFrom, down, 1.6);
+      if (hit != null && hit <= 1.02 && this.velocity.y <= 0) {
+        next = probeFrom.add(down.scale(hit)); // stand on it
         if (this.mode === "air") {
           this.lastLanding = -this.velocity.y;
           if (-this.velocity.y > sp.deadlyFall) this.dead = true;
         }
         this.mode = "ground";
         this.velocity = new Point(this.velocity.x, 0, this.velocity.z);
-      } else if (this.mode === "ground" && (hit == null || hit > 1.0 + 0.5)) {
+      } else if (this.mode === "ground" && (hit == null || hit > 1.5)) {
         this.mode = "air"; this._airTime = 1; // walked off an edge
       } else if (this.mode === "ground" && hit != null) {
         next = probeFrom.add(down.scale(hit)); // follow the slope
       }
-      // Walls: push out horizontally.
       for (const d of [new Point(1, 0, 0), new Point(-1, 0, 0), new Point(0, 0, 1), new Point(0, 0, -1)]) {
-        const chest = next.add(new Point(0, 1.1, 0));
-        const w = this.solid(chest, d, 0.4);
-        if (w != null && w < 0.4) next = next.sub(d.scale(0.4 - w));
+        const w = this.solid(next.add(new Point(0, 1.1, 0)), d, 0.4);
+        if (w != null && w < 0.4) next = next.sub(d.scale(0.4 - w)); // walls
       }
     }
     this.position = next;
   }
 
-  /** Eye position, look direction and up — for the camera. */
+  // ------------------------------------------------------------ grapple line
+  /**
+   * What the grapple would hook if fired now: { p, t, hit, spot } (spot = null when
+   * it would hit but can't hold, e.g. the ship with its ramp shut), or null.
+   */
+  aim() {
+    const sp = this.specs, eye = this.eye, L = this.look;
+    let best = null;
+    for (const p of this.platforms) {
+      if (p === this.plat) continue;
+      const o = frameLocal(p, eye), S = p.forward.cross(p.up);
+      const d = { x: L.dot(p.forward), y: L.dot(p.up), z: L.dot(S) };
+      const t = rayBounds(o, d, p.bounds);
+      if (t != null && t <= sp.grappleRange && (!best || t < best.t)) {
+        best = { p, t, hit: { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t } };
+      }
+    }
+    if (best) best.spot = best.p.landingSpot(best.hit);
+    return best;
+  }
+
+  /** Fire the grapple where you're looking — or let go if one is out. */
+  fireGrapple() {
+    if (this.grapple) { this.releaseGrapple(); return; }
+    const best = this.aim();
+    if (!best || !best.spot) {
+      // Nothing to hook (or the ship's ramp is shut): the line flies out and reels back.
+      const end = this.eye.add(this.look.scale(best ? best.t : this.specs.grappleRange));
+      this.grapple = { state: "miss", end, reach: 0, back: false };
+      return;
+    }
+    this.grapple = { state: "shot", plat: best.p, anchor: best.hit, spot: best.spot, reach: 0 };
+  }
+
+  releaseGrapple() {
+    if (this.mode === "zip") { this.mode = "air"; this._airTime = 0.2; }
+    this.grapple = null;
+  }
+
+  /** World point where the hook is (or how far the line has flown). */
+  get grappleHook() {
+    const g = this.grapple;
+    if (!g) return null;
+    if (g.state === "miss") return g.end;
+    const a = g.anchor;
+    return frameWorld(g.plat, a.x, a.y, a.z);
+  }
+
+  /** The line to draw this frame: [hand, hook end] in world, or null. */
+  grappleLine() {
+    const g = this.grapple;
+    if (!g) return null;
+    const hand = this.eye.sub(this.up.scale(0.45)).add(this.heading.cross(this.up).scale(0.25));
+    const hook = this.grappleHook, toHook = hook.sub(hand), dist = toHook.length();
+    if (g.state === "pull") return [hand, hook];
+    return [hand, hand.add(toHook.scale(Math.min(1, g.reach / Math.max(dist, 1e-6))))];
+  }
+
+  _updateGrapple(dt) {
+    const g = this.grapple, sp = this.specs;
+    if (!g) return;
+    const dist = this.grappleHook.sub(this.eye).length();
+    if (g.state === "miss") {
+      g.reach += (g.back ? -1 : 1) * sp.grappleShot * dt;
+      if (!g.back && g.reach >= dist) g.back = true;
+      if (g.back && g.reach <= 0) this.grapple = null;
+      return;
+    }
+    if (g.state === "shot") {
+      g.reach += sp.grappleShot * dt;
+      if (g.reach >= dist) {
+        g.state = "pull";
+        if (this.mode === "deck") this._leave(this.plat, ZERO);
+        this.mode = "zip";
+        this._zip = 0;
+      }
+    }
+  }
+
+  _updateZip(dt, { jump = 0 }) {
+    const g = this.grapple, p = g.plat, sp = this.specs;
+    if (jump) { this.releaseGrapple(); return; }
+    this.up = this.up.add(new Point(0, 1, 0).sub(this.up).scale(1 - Math.exp(-3 * dt))).normalize();
+    const d = p.deck(g.spot.x, g.spot.z);
+    if (d == null) { this.releaseGrapple(); return; } // e.g. the ramp closed on us
+    const target = frameWorld(p, g.spot.x, d, g.spot.z);
+    const to = target.sub(this.position), dist = to.length();
+    this._zip = Math.min(sp.zipSpeed, this._zip + 35 * dt); // line takes up the slack
+    if (dist < 0.8 || dist < this._zip * dt) { this.placeOn(p, g.spot.x, g.spot.z, this.look); return; }
+    this.velocity = p.velocity().add(to.scale(this._zip / dist));
+    this.position = this.position.add(this.velocity.scale(dt));
+  }
+
+  // ------------------------------------------------------------------ views
+  /** Aim a FreeCamera from the eyes (or from behind, in third person). */
   cameraView(camera) {
-    const eye = this.position.add(this.up.scale(this.specs.eyeHeight)).add(this._blend || new Point(0, 0, 0));
+    const eye = this.eye;
     if (this.view === "third") {
       const back = eye.sub(this.look.scale(5)).add(this.up.scale(1.2));
       camera.setFrame(back, eye.add(this.look.scale(3)).sub(back).normalize(), this.up);
@@ -382,7 +521,7 @@ class CrewMember {
   }
 
   _syncMesh() {
-    this.mesh.visible = this.view !== "first";
+    this.mesh.visible = this.view !== "first" && !this.hidden;
     if (this.dead) { setMeshFrame(this.mesh, this.position, this.up, this.heading.scale(-1)); return; } // lying down
     setMeshFrame(this.mesh, this.position, this.heading, this.up);
   }
