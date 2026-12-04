@@ -174,7 +174,7 @@ function rayBounds(o, d, b) {
 // -----------------------------------------------------------------------------
 const SUIT_COLORS = {
   raider: { suit: "#e9edf1", plate: "#cfd6dd", joint: "#8e979f", goggle: { fill: "#ff3b30", shade: false } },
-  theocracy: { suit: "#2a2d31", plate: "#5d636a", joint: "#17191c", goggle: { fill: "#ff3b30", shade: false } },
+  theocracy: { suit: "#25282c", plate: "#9aa1a8", joint: "#141618", goggle: { fill: "#ff3b30", shade: false }, glow: { fill: "#ff3b30", shade: false } },
 };
 const SUIT_GLOW = { fill: "#5fe8ff", shade: false };
 
@@ -207,7 +207,8 @@ function buildSuitMesh(colors = SUIT_COLORS.raider) {
   b.box(0.15, 0.2, 1.55, 1.62, -0.05, 0.05, c.joint);                // filter / mask
   // Generator on the back + its glow + the cord.
   b.box(-0.3, -0.12, 1.0, 1.4, -0.16, 0.16, c.joint);
-  b.box(-0.31, -0.3, 1.1, 1.3, -0.08, 0.08, SUIT_GLOW);
+  b.box(-0.31, -0.3, 1.1, 1.3, -0.08, 0.08, c.glow || SUIT_GLOW);
+  b.boxPair(-0.05, 0.05, 1.47, 1.5, 0.27, 0.39, c.glow || SUIT_GLOW); // shoulder lights
   return b.mesh.changed();
 }
 

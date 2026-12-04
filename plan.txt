@@ -284,6 +284,15 @@ BUILD ORDER (small steps, each one playable):
   when the ship is over the train and nobody is flying - E hooks the
   crate, it's reeled up and counted as loot. Noise meter 0-100 + alarm
   are ready for Step 4 (enemies). Side doors are not openable yet.
+  STATUS (2026-12-03): Step 4 built - public/combat.js. At the alarm:
+  turrets turn and fire rail slugs (prefer the ship), guards climb out
+  of the gun cars (up to 6 at once, 14 total) and fight on the roof,
+  drones launch from the engine (up to 4, 10 total). Starter weapon:
+  pulse rifle corded to the suit generator (left mouse, uses power).
+  Suit health regenerates when not hit; 0 = downed, 30 s bleed-out
+  (no AI crew to revive yet, so solo = mission failed). Ship hull 600;
+  shot down = mission failed. Shooting at the Theocracy also sets off
+  the alarm. Numbers to tune are in COMBAT_SPECS.
 
   TRACK FORMAT (how the world's rails and the train fit together):
     A track is a list of points the rail passes through, in order:
@@ -516,6 +525,14 @@ so we never lose track.)
              the hatch (medium), or blow it open (fast, loud, alarms).
              Cargo: pick up a crate (you move slower), carry it to the
              roof, hook it to the ship's winch cable and it is pulled up.
+2026-12-03 - Enemies (Step 4): guards on the train (black/grey suits),
+             drones, and the train's rail-gun turrets - all three.
+             They do nothing until the ALARM goes off (blowing a hatch,
+             or shooting at the Theocracy). Quiet heists = no fight.
+             A crew member at 0 health is DOWNED and bleeds out unless
+             a crewmate revives them; everyone down = mission failed.
+             The ship has hull health and can be shot down (then the
+             crew on the train is stranded = mission failed).
 2026-12-03 - The planet is called Arkranium. The game's website is
              arkranium.msouthwick.com (start page: /hub.html, links
              to every test page).

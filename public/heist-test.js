@@ -24,6 +24,8 @@ const crew = new CrewMember({ platforms: [...carPlatforms, ship.platform], solid
 crew.addTo(scene);
 const heist = new Heist({ train, ship, crew, carPlatforms });
 heist.addTo(scene);
+const combat = new Combat({ train, ship, crew, heist, carPlatforms, solid });
+combat.addTo(scene);
 const camera = new FreeCamera();
 
 let piloting = true;      // you're in the pilot's seat (else: on foot, autopilot flies)
@@ -94,7 +96,7 @@ if (params.has("onfoot")) {
 
 // ---- input ----
 const keys = {};
-let mouseTurn = 0, jumpPressed = false, chargePressed = false;
+let mouseTurn = 0, jumpPressed = false, chargePressed = false, firing = false;
 addEventListener("keydown", (e) => {
   if (!keys[e.code] && e.code === "Space") jumpPressed = true;
   keys[e.code] = true;
@@ -115,8 +117,10 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => { keys[e.code] = false; });
 canvas.addEventListener("mousedown", (e) => {
   if (document.pointerLockElement !== canvas) { canvas.requestPointerLock(); return; }
+  if (e.button === 0) firing = true;
   if (e.button === 2 && !piloting) crew.fireGrapple();
 });
+addEventListener("mouseup", (e) => { if (e.button === 0) firing = false; });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 document.addEventListener("mousemove", (e) => {
   if (document.pointerLockElement !== canvas) return;
@@ -137,7 +141,15 @@ function frame(now) {
   const k = (c) => (keys[c] ? 1 : 0);
 
   train.update(dt);
-  if (piloting) {
+  if (ship.destroyed) {
+    // Shot down: falls out of the sky, tumbling.
+    ship.velocity = ship.velocity.add(new Point(0, -9.8 * dt, 0));
+    ship.position = ship.position.add(ship.velocity.scale(dt));
+    const fix = collide(ship.position, 4);
+    if (fix) { ship.position = fix; ship.velocity = new Point(0, 0, 0); } else ship.roll += 40 * dt;
+    ship.place();
+    if (piloting) ship.cameraView(camera);
+  } else if (piloting) {
     ship.update(dt, {
       forward: k("KeyW") - k("KeyS"),
       strafe: k("KeyD") - k("KeyA"),
@@ -154,6 +166,8 @@ function frame(now) {
   const usedJump = heist.update(dt, piloting ? {} : {
     hack: k("Digit1"), cut: k("Digit2"), charge: chargePressed, jump: jumpPressed,
   });
+  combat.piloting = piloting;
+  combat.update(dt, { firing: firing && !piloting && !combat.failed });
   if (!piloting) {
     crew.update(dt, {
       forward: k("KeyW") - k("KeyS"),
@@ -170,6 +184,7 @@ function frame(now) {
   drawSnow(camera, dt);
   drawGrapple();
   heist.draw(scene);
+  combat.draw(scene);
   scene.drawFrom(camera);
   drawHud();
   requestAnimationFrame(frame);
@@ -208,7 +223,7 @@ function drawHud() {
     lines.push(
       `ON FOOT  ${where}`,
       `Autopilot: ${ap} (${err.toFixed(1)} m off)   ramp ${ship.rampOpen >= 1 ? "open" : ship.rampOpen <= 0 ? "shut" : "moving"}`,
-      `Mouse look  W/A/S/D walk  Shift run  Space jump  Right-click/G grapple`,
+      `Mouse look  W/A/S/D walk  Shift run  Space jump  Left-click shoot  Right-click/G grapple`,
       nearCockpit() ? `E  take the controls` : `Walk to the front of the cabin and press E to fly`,
       `V view  R restart  F fullscreen`,
     );
@@ -296,7 +311,27 @@ function drawHud() {
     ctx.font = "16px sans-serif"; ctx.fillText(sub, W / 2, H / 2 + 22);
     ctx.textAlign = "left";
   };
-  if (crew.dead && !piloting) banner("You fell", "Press R to start again");
+  // Health, power, hull (bottom left).
+  const bar = (x, y, label, frac, color) => {
+    ctx.fillStyle = "rgba(10,14,20,0.6)"; ctx.fillRect(x - 8, y - 20, 236, 38);
+    ctx.fillStyle = "#2a3038"; ctx.fillRect(x, y, 220, 9);
+    ctx.fillStyle = color; ctx.fillRect(x, y, 220 * Math.max(0, Math.min(1, frac)), 9);
+    ctx.fillStyle = "#e8f6ff"; ctx.font = "13px monospace"; ctx.fillText(label, x, y - 6);
+  };
+  const S = combat.specs;
+  bar(20, H - 104, `Suit ${combat.crewHealth.toFixed(0)}`, combat.crewHealth / S.crewHealth, combat.crewHealth < 35 ? "#ff4a3a" : "#e8f6ff");
+  bar(20, H - 62, `Generator power ${combat.power.toFixed(0)}`, combat.power / S.power, "#5fe8ff");
+  bar(20, H - 20, `Ship hull ${combat.shipHealth.toFixed(0)}`, combat.shipHealth / S.shipHealth, combat.shipHealth < S.shipHealth * 0.3 ? "#ff4a3a" : "#9aa3ab");
+  if (combat.active) {
+    ctx.fillStyle = "rgba(10,14,20,0.55)"; ctx.fillRect(W - 250, 64, 240, 26);
+    ctx.fillStyle = "#ffb4a8"; ctx.font = "13px monospace";
+    ctx.fillText(`Guards ${combat.aliveGuards}  Drones ${combat.aliveDrones}  Turrets ${combat.aliveTurrets}`, W - 240, 82);
+  }
+  if (combat.flash > 0) { ctx.fillStyle = `rgba(200,20,10,${(combat.flash * 0.6).toFixed(2)})`; ctx.fillRect(0, 0, W, H); }
+
+  if (combat.failed) banner("MISSION FAILED", `${combat.failed}   Press R to try again`);
+  else if (combat.downed) banner(`DOWN — bleeding out ${combat.bleed.toFixed(0)} s`, "A crewmate could revive you (AI crew comes later)");
+  else if (crew.dead && !piloting) banner("You fell", "Press R to start again");
   else if (document.pointerLockElement !== canvas && !params.has("nolock")) banner("Click to play", "Esc releases the mouse");
 }
 
