@@ -257,6 +257,44 @@ BUILD ORDER (small steps, each one playable):
   Step 6. Ainkrad, the hideout, selling, upgrades.
   Step 7. Other crews, more trains, story missions.
 
+  STATUS (2026-12-03): Train built - public/train.js. Test page:
+  /train-test.html (add ?at=360&car=2&paused to jump to the
+  upside-down section).
+
+  TRACK FORMAT (how the world's rails and the train fit together):
+    A track is a list of points the rail passes through, in order:
+      { x, y, z, roll }   (metres, Y is up)
+    roll is optional:  0 = train sits on top of the rail (normal)
+                     180 = train flipped, hanging under the rail
+                           (use under cliff overhangs; ramp 0 -> 180
+                           over a few points so it turns over smoothly)
+    The 45 degree lean in turns is automatic - never set it by hand.
+    RULE: The train only goes upside down where the ONLY place the
+    rail can be mounted is a ceiling (an overhang). If there is a
+    cliff wall beside the rail, it mounts on the wall, train upright.
+
+    THIS IS AUTOMATIC. Give the track a "probe" so it can feel the
+    rock, and leave roll off the points:
+      new Track(points, { probe: meshProbe([rockMeshes...]) })
+      new Track(points, { probe: heightfieldProbe(heightAt) })
+    Every 4 m the track checks the rock around the rail:
+      wall beside the rail (within 12 m) -> wall bracket, upright
+      only a ceiling above (within 12 m) -> ceiling hanger, upside down
+      neither                            -> pillar to the ground, upright
+    The train turns over across ~80 m so it's fully upside down when
+    the wall runs out, and always flips AWAY from the nearest wall.
+    Support brackets/hangers/pillars are built to match automatically
+    (buildSupportsMesh(track)) and never touch the train.
+    Note: a height map (heightAt) can't have overhangs, so trains on
+    plain height-map terrain never flip - they need real overhang
+    rock (meshes) for that.
+    Points about 20-60 m apart work best.
+    Usage:  const track = new Track(points, { loop: true });
+            scene.add(buildRailMesh(track));
+            scene.add(buildSupportsMesh(track, { side: "left" }));
+            const train = new Train(track); train.addTo(scene);
+            every frame: train.update(dt);
+
   NOTE: The mountain maze and track network will be made by the
   designer's brother, so it's not in Claude's build steps.
 
@@ -435,5 +473,10 @@ so we never lose track.)
              Generator power is limited.
 2026-12-03 - Train sits on top of the rail, tilts 45 degrees in turns,
              and flips upside down to hang under cliff overhangs.
+2026-12-03 - Train rules: leans into the cliff in turns; flips over away
+             from the cliff; only goes upside down where the only
+             mounting spot is a ceiling. Support brackets hang off the
+             rail's underside so the train never hits them. Rail-gun
+             barrels are short (about 4.5 m).
 2026-12-03 - Tech: TypeScript browser game. Extend the custom engine
              in public/3d.js. Bun server with multiplayer rooms.
