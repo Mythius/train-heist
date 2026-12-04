@@ -1094,9 +1094,10 @@ const _FACE_VS = `
 attribute vec3 aPos; attribute vec3 aNormal; attribute vec4 aColor; attribute float aMode;
 uniform mat4 uModel, uViewProj; uniform mat3 uNormalMat;
 uniform vec3 uLight; uniform float uAmbient, uShading;
-varying vec4 vColor;
+varying vec4 vColor; varying float vDepth;
 void main() {
   gl_Position = uViewProj * uModel * vec4(aPos, 1.0);
+  vDepth = 1.0 + max(gl_Position.w, 0.0);
   float k = 1.0;
   if (uShading > 0.5 && aMode > 0.5) {         // aMode: 0 unshaded, 1 two-sided, 2 one-sided
     float d = dot(normalize(uNormalMat * aNormal), uLight);
@@ -1109,9 +1110,10 @@ void main() {
 const _LINE_VS = `
 attribute vec3 aA; attribute vec3 aB; attribute vec3 aParams; attribute vec4 aColor;
 uniform mat4 uModel, uView, uProj; uniform vec2 uViewport; uniform float uNear;
-varying vec4 vColor;
+varying vec4 vColor; varying float vDepth;
 void main() {
   vColor = aColor;
+  vDepth = 1.0;
   vec4 a = uView * uModel * vec4(aA, 1.0), b = uView * uModel * vec4(aB, 1.0);
   if (a.z > -uNear && b.z > -uNear) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } // behind camera
   if (a.z > -uNear) a = mix(a, b, (a.z + uNear) / (a.z - b.z));                          // clip to near plane
@@ -1127,12 +1129,36 @@ void main() {
   vec2 offset = nrm * side * w + dir * (isEnd < 0.5 ? -w : w);   // square caps join corners
   c.xy += offset / half_ * c.w;
   gl_Position = c;
+  vDepth = 1.0 + max(c.w, 0.0);
 }`;
 
 const _FS = `
 precision mediump float;
-varying vec4 vColor;
+varying vec4 vColor; varying float vDepth;
 void main() { gl_FragColor = vColor; }`;
+
+// Logarithmic depth (when the GPU supports EXT_frag_depth): the normal depth
+// buffer is very precise up close but coarse far away, so surfaces a few cm
+// apart flicker at a distance (e.g. a floor plate just above a hull bottom).
+// Storing log(distance) spreads the precision evenly — near and far both work.
+// Faces are pushed back a hair so their outlines win, more where the face is
+// seen edge-on (uSlope × how fast depth changes per pixel) — the same thing
+// polygonOffset(1, 1) does for the plain depth buffer, which a shader that writes
+// its own depth doesn't get.
+const _FS_LOG = `#extension GL_EXT_frag_depth : enable
+#extension GL_OES_standard_derivatives : enable
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec4 vColor; varying float vDepth;
+uniform float uLogC, uBias, uSlope;
+void main() {
+  gl_FragColor = vColor;
+  float d = log2(vDepth) * uLogC;
+  gl_FragDepthEXT = d + uBias + uSlope * fwidth(d);
+}`;
 
 class WebGLRenderer {
   constructor(canvas) {
@@ -1154,8 +1180,13 @@ class WebGLRenderer {
     this.overlay = overlay;
     this.overlayCtx = overlay.getContext("2d");
 
-    this.faceProg = this._program(_FACE_VS, _FS, ["aPos", "aNormal", "aColor", "aMode"]);
-    this.lineProg = this._program(_LINE_VS, _FS, ["aA", "aB", "aParams", "aColor"]);
+    // Logarithmic depth if available (see _FS_LOG); otherwise the plain depth buffer.
+    this.logDepth = !!gl.getExtension("EXT_frag_depth") && !!gl.getExtension("OES_standard_derivatives");
+    const fs = this.logDepth ? _FS_LOG : _FS;
+    this.faceProg = this._program(_FACE_VS, fs, ["aPos", "aNormal", "aColor", "aMode"]);
+    this.lineProg = this._program(_LINE_VS, fs, ["aA", "aB", "aParams", "aColor"]);
+    // A couple of depth-buffer steps: enough for outlines to win over their own faces.
+    this.faceBias = 2 / Math.pow(2, gl.getParameter(gl.DEPTH_BITS) || 16);
     this.dynamicBuffer = gl.createBuffer();
     this.meshCache = new WeakMap();
 
@@ -1307,6 +1338,10 @@ class WebGLRenderer {
     gl.uniform3f(fp.uniforms.uLight, L.x, L.y, L.z);
     gl.uniform1f(fp.uniforms.uAmbient, scene.ambient);
     gl.uniform1f(fp.uniforms.uShading, scene.shading ? 1 : 0);
+    const logC = 1 / Math.log2(camera.far + 1);
+    gl.uniform1f(fp.uniforms.uLogC, logC);
+    gl.uniform1f(fp.uniforms.uBias, this.faceBias);
+    gl.uniform1f(fp.uniforms.uSlope, 1);
     gl.disable(gl.BLEND);
     gl.enable(gl.POLYGON_OFFSET_FILL);
     for (const m of meshInfo) {
@@ -1333,6 +1368,9 @@ class WebGLRenderer {
     gl.uniformMatrix4fv(lp.uniforms.uProj, false, proj);
     gl.uniform2f(lp.uniforms.uViewport, W, H);
     gl.uniform1f(lp.uniforms.uNear, camera.near);
+    gl.uniform1f(lp.uniforms.uLogC, logC);
+    gl.uniform1f(lp.uniforms.uBias, 0);
+    gl.uniform1f(lp.uniforms.uSlope, 0);
     for (const m of meshInfo) {
       if (!m.data.lineCount) continue;
       gl.uniformMatrix4fv(lp.uniforms.uModel, false, m.model);
