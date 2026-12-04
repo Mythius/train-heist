@@ -139,6 +139,10 @@ addEventListener("keydown", (e) => {
     heist.say(`Cloth: ${{ scarf: "scarf", halfcape: "half cape", cloak: "long cloak" }[next]}`);
   }
   if (e.code === "KeyR" && !piloting) combat.reload();
+  // Weapons: Q next, 4-9 pick one (1-3 are the hatch tools).
+  if (e.code === "KeyQ" && !piloting && !e.repeat) combat.arsenal.next(e.shiftKey ? -1 : 1);
+  const slot = WEAPON_ORDER.findIndex((id) => `Digit${WEAPON_SPECS[id].key}` === e.code);
+  if (slot >= 0 && !piloting && !e.repeat) combat.arsenal.select(WEAPON_ORDER[slot]);
   if (e.code === "KeyF") scene.toggleFullscreen();
 });
 addEventListener("keyup", (e) => { keys[e.code] = false; });
@@ -293,7 +297,7 @@ function drawVirtual(ctx, W, H) {
   // Inventory panel (right).
   const S = combat.specs, x = W - 250, rows = [
     ["INVENTORY", ""],
-    ["Rifle cell", combat.reloading > 0 ? "reloading" : `${combat.ammo}/${S.rifle.cell}`],
+    ...WEAPON_ORDER.map((id) => [`${id === combat.arsenal.id ? "> " : "  "}${WEAPON_SPECS[id].name}`, combat.arsenal.ammoText(id)]),
     ["Generator", `${combat.power.toFixed(0)}%`],
     ["Suit", `${combat.crewHealth.toFixed(0)}%`],
     ["Grapple", crew.grapple ? "out" : crew.carrying ? "hands full" : "ready"],
@@ -351,7 +355,8 @@ function drawHud() {
     lines.push(
       `ON FOOT  ${where}`,
       `Autopilot: ${ap} (${err.toFixed(1)} m off)   ramp ${ship.rampOpen >= 1 ? "open" : ship.rampOpen <= 0 ? "shut" : "moving"}`,
-      `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Left-click shoot  R reload  Right-click/G grapple`,
+      `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Right-click/G grapple`,
+      `Left-click use weapon  Q / 4-9 switch weapon  R reload   (${weaponHint()})`,
       nearCockpit() ? `E  take the controls` : `Walk to the front of the cabin and press E to fly`,
       `V view  C cloth  L lens  F1 restart  Esc leave fullscreen`,
     );
@@ -377,6 +382,8 @@ function drawHud() {
     }
   }
 
+  if (!piloting && !crew.dead && !combat.downed) drawWeaponBar(ctx, W, H);
+
   // Crosshair: orange when the grapple would hook something.
   let hint = null, color = "rgba(255,255,255,0.8)";
   if (!piloting && !crew.grapple && !crew.dead) {
@@ -386,9 +393,15 @@ function drawHud() {
   }
   ctx.strokeStyle = color; ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(W / 2 - 8, H / 2); ctx.lineTo(W / 2 + 8, H / 2);
-  ctx.moveTo(W / 2, H / 2 - 8); ctx.lineTo(W / 2, H / 2 + 8);
+  const ar = combat.arsenal, gap = piloting ? 0 : ar.id === "scatter" ? 14 : ar.id === "lance" ? 3 : 0;
+  ctx.moveTo(W / 2 - 8 - gap, H / 2); ctx.lineTo(W / 2 - gap, H / 2); ctx.moveTo(W / 2 + gap, H / 2); ctx.lineTo(W / 2 + 8 + gap, H / 2);
+  ctx.moveTo(W / 2, H / 2 - 8 - gap); ctx.lineTo(W / 2, H / 2 - gap); ctx.moveTo(W / 2, H / 2 + gap); ctx.lineTo(W / 2, H / 2 + 8 + gap);
   ctx.stroke();
+  if (!piloting && ar.id === "scatter") { ctx.beginPath(); ctx.arc(W / 2, H / 2, 26, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.stroke(); }
+  if (!piloting && ar.id === "lance" && ar.charge > 0) { // charge ring: cyan, white when full
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ar.charge);
+    ctx.strokeStyle = ar.charge >= 1 ? "#ffffff" : ar.charge >= WEAPON_SPECS.lance.minCharge ? "#5fe8ff" : "rgba(95,232,255,0.4)"; ctx.lineWidth = 3; ctx.stroke(); ctx.lineWidth = 2;
+  }
   if (hint) { ctx.fillStyle = color; ctx.fillText(hint, W / 2 + 14, H / 2 + 20); }
 
   // Noise meter (top right).
@@ -449,8 +462,8 @@ function drawHud() {
   };
   const S = combat.specs;
   bar(20, H - 104, `Suit ${combat.crewHealth.toFixed(0)}`, combat.crewHealth / S.crewHealth, combat.crewHealth < 35 ? "#ff4a3a" : "#e8f6ff");
-  const cell = combat.reloading > 0 ? "RELOADING" : `${combat.ammo}/${S.rifle.cell}${combat.ammo === 0 ? "  R to reload" : ""}`;
-  bar(20, H - 62, `Power ${combat.power.toFixed(0)}   Rifle ${cell}`, combat.power / S.power, "#5fe8ff");
+  const ars = combat.arsenal, at = ars.ammoText();
+  bar(20, H - 62, `Power ${combat.power.toFixed(0)}   ${ars.spec.name} ${at}${at.startsWith("0/") && ars.spec.reloadTime ? "  R to reload" : ""}`, combat.power / S.power, "#5fe8ff");
   bar(20, H - 20, `Ship hull ${combat.shipHealth.toFixed(0)}`, combat.shipHealth / S.shipHealth, combat.shipHealth < S.shipHealth * 0.3 ? "#ff4a3a" : "#9aa3ab");
   if (combat.active) {
     ctx.fillStyle = "rgba(10,14,20,0.55)"; ctx.fillRect(W - 250, 64, 240, 26);
@@ -463,6 +476,34 @@ function drawHud() {
   else if (combat.downed) banner(`DOWN — bleeding out ${combat.bleed.toFixed(0)} s`, "A crewmate could revive you (AI crew comes later)");
   else if (crew.dead && !piloting) banner("You fell", "Press F1 to start again");
   else if (document.pointerLockElement !== canvas && !params.has("nolock")) banner("Click to play", "Goes fullscreen and grabs the mouse — Esc gets you out");
+}
+
+// What the weapon in your hands does (one line for the help box).
+function weaponHint() {
+  return {
+    rifle: "rifle: hold to fire", scatter: "scatter cannon: close-range blast", lance: "rail lance: HOLD to charge, release to fire - pierces",
+    blade: "arc blade: click to swing, 3-hit combo, swings bounce bolts back", drone: "hunter drone: click to launch / recall (uses power)",
+    grenade: "mag grenade: click to throw, sticks to steel",
+  }[combat.arsenal.id];
+}
+
+// Weapon bar (bottom right): the six slots, the one in your hands lit up.
+function drawWeaponBar(ctx, W, H) {
+  const ar = combat.arsenal, bw = 92, bh = 46, gap = 6, n = WEAPON_ORDER.length;
+  const x0 = W - n * (bw + gap) - 14, y0 = H - bh - 16;
+  WEAPON_ORDER.forEach((id, i) => {
+    const x = x0 + i * (bw + gap), on = id === ar.id, sp = WEAPON_SPECS[id];
+    ctx.fillStyle = on ? "rgba(20,60,72,0.8)" : "rgba(10,14,20,0.55)"; ctx.fillRect(x, y0, bw, bh);
+    ctx.strokeStyle = on ? "#5fe8ff" : "rgba(95,232,255,0.25)"; ctx.lineWidth = on ? 2 : 1; ctx.strokeRect(x, y0, bw, bh);
+    ctx.fillStyle = on ? "#5fe8ff" : "rgba(207,239,247,0.7)"; ctx.font = "bold 11px monospace";
+    ctx.fillText(sp.key, x + 5, y0 + 13);
+    ctx.font = "11px monospace"; ctx.fillText(sp.short, x + 16, y0 + 13);
+    ctx.fillStyle = on ? "#e8f6ff" : "rgba(232,246,255,0.6)"; ctx.font = "13px monospace";
+    ctx.fillText(ar.ammoText(id), x + 6, y0 + 34);
+    if (on && ar.reloading > 0 && sp.reloadTime) { ctx.fillStyle = "#5fe8ff"; ctx.fillRect(x + 4, y0 + bh - 6, (bw - 8) * (1 - ar.reloading / sp.reloadTime), 3); }
+    if (id === "grenade" && ar.ammo.grenade < sp.cell) { ctx.fillStyle = "rgba(95,232,255,0.6)"; ctx.fillRect(x + 4, y0 + bh - 6, (bw - 8) * (ar.grenadeTimer / sp.rechargeTime), 3); }
+  });
+  ctx.lineWidth = 2;
 }
 
 requestAnimationFrame(frame);

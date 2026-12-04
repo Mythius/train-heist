@@ -293,6 +293,24 @@ BUILD ORDER (small steps, each one playable):
   (no AI crew to revive yet, so solo = mission failed). Ship hull 600;
   shot down = mission failed. Shooting at the Theocracy also sets off
   the alarm. Numbers to tune are in COMBAT_SPECS.
+  STATUS (2026-12-04): Weapons built - public/weapons.js. Six weapons,
+  Q or keys 4-9 to switch (1-3 stay the hatch tools):
+    4 Pulse rifle     full auto, 20-shot cell
+    5 Scatter cannon  9-pellet close-range blast, 6-shot drum
+    6 Rail lance      hold to charge, release: a beam that goes through
+                      every enemy in a line (stops at the train/rock)
+    7 Arc blade       plasma sword, 3-hit combo; a swing knocks enemy
+                      bolts back at them
+    8 Hunter drone    launch/recall; rides beside you, holds fire while
+                      it's quiet, attacks once the alarm is up; drains power
+    9 Mag grenade     thrown, sticks to steel and guards, blows after
+                      2.2 s and throws guards off the train; 4 carried,
+                      the generator makes a new one every 10 s
+  Guns and the blade hang off a power cord that swings with physics and
+  shows power pulses running down it when you fire. Moving parts: rifle
+  coils spin and vents open when hot, scatter drum turns and pump racks,
+  lance rails split open while charging, blade guard opens as it lights.
+  Numbers to tune are in WEAPON_SPECS.
 
   TRACK FORMAT (how the world's rails and the train fit together):
     A track is a list of points the rail passes through, in order:
@@ -549,3 +567,7 @@ so we never lose track.)
              restart; R reload (20-shot rifle cell); mouse wheel zoom
              (all the way in = first person / cockpit); hold right-click
              while flying to look around.
+2026-12-04 - Weapons (Claude's picks, change any of them): pulse rifle,
+             scatter cannon, rail lance, arc blade, hunter drone, mag
+             grenade. Guns and blade are corded to the generator; drone
+             and grenades are not. Q / 4-9 switch weapons.

@@ -577,6 +577,7 @@ class CrewMember {
       aim: Math.asin(Math.max(-1, Math.min(1, this.look.dot(this.up)))) / DEG,
       boost: (this.boostFlash || 0) / 0.35,
       dead: this.dead,
+      weapon: this.weaponState,           // set by the Arsenal (weapons.js); guards just carry a rifle
     };
     // Downed: lying face down, head away from where we were facing... raised so the front sits on the floor.
     if (this.dead) this.rig.update(dt, this.position.add(this.up.scale(0.17)), this.up.scale(-1), this.heading.scale(-1), st);

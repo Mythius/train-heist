@@ -8,20 +8,20 @@
 //              fight on the roof (magnetic boots, like you)
 //     DRONES   launch from the engine, circle and shoot
 //
-//   You: a pulse rifle corded to your suit's generator (left mouse). Each shot
-//   uses power; power refills. Health refills slowly when you're not being hit.
+//   You: the arsenal in weapons.js (rifle, scatter cannon, rail lance, arc
+//   blade, hunter drone, mag grenades), corded to your suit's generator. Every
+//   shot / swing / throw uses power; power refills. Health refills slowly when you're not being hit.
 //   0 health = DOWNED: you bleed out unless a crewmate revives you (AI crew comes
 //   later, so solo = mission failed when the timer runs out).
 //   The ship has hull health; shot down = mission failed.
 //
-// Needs: 3d.js, train.js, ship.js, crew.js, heist.js.
+// Needs: 3d.js, train.js, ship.js, crew.js, heist.js, weapons.js.
 // =============================================================================
 
 const COMBAT_SPECS = {
   crewHealth: 100, regenDelay: 4, regenRate: 8, bleedOut: 30,
   shipHealth: 600,
   power: 100, powerRegen: 14,
-  rifle: { damage: 20, interval: 0.16, power: 5, range: 160, spread: 0.4, cell: 20, reloadTime: 1.6 }, // cell = shots per charge cell (R reloads)
   turret: { health: 150, turnRate: 50, interval: 5, speed: 260, spread: 0.7, range: 350, crew: 35, ship: 14 },
   guard: { health: 60, max: 6, total: 14, every: 20, speed: 120, spread: 2.5, range: 70, crew: 5, ship: 2 },
   drone: { health: 30, max: 4, total: 10, every: 25, speed: 110, spread: 1.6, range: 60, crew: 5, ship: 2, top: 45 },
@@ -68,16 +68,6 @@ function buildDroneMesh() {
   return b.mesh.fixOverlaps();
 }
 
-function buildRifleMesh() {
-  const b = new CarBuilder("#d9dee3");
-  b.box(-0.12, 0.3, -0.05, 0.05, -0.035, 0.035, "#d9dee3");               // body
-  b.box(0.3, 0.6, -0.022, 0.022, -0.022, 0.022, "#2a2e33");               // barrel
-  b.box(-0.08, 0.26, 0.05, 0.065, -0.012, 0.012, { fill: "#5fe8ff", shade: false }); // power line
-  b.box(0.0, 0.06, -0.16, -0.05, -0.025, 0.025, "#2a2e33");               // grip
-  b.box(-0.14, -0.12, -0.04, 0.03, -0.02, 0.02, "#2a2e33");               // cord socket
-  return b.mesh.fixOverlaps();
-}
-
 class Combat {
   constructor({ train, ship, crew, heist, carPlatforms, solid, specs = COMBAT_SPECS }) {
     Object.assign(this, { train, ship, crew, heist, carPlatforms, solid, specs });
@@ -93,21 +83,17 @@ class Combat {
     this.failed = null;         // reason text once the mission has failed
     this.flash = 0;             // red screen flash when hit
     this._lastHit = -99;
-    this._fireCooldown = 0;
-    this.ammo = specs.rifle.cell;   // shots left in the rifle's charge cell
-    this.reloading = 0;             // seconds left of a reload (0 = not reloading)
     this.turrets = train.cars.flatMap((car) => car.turrets.map((t) => ({ car, t, health: specs.turret.health * t.scale, cooldown: 2 + Math.random() * 3, dead: false })));
     this.guards = [];
     this.drones = [];
     this.shots = [];            // enemy projectiles
-    this.tracers = [];          // your rifle shots (instant) — for drawing
     this.sparks = [];           // impact flashes
     this._guardTimer = 0; this._guardsSpawned = 0; this._guardQueue = 0;
     this._droneTimer = 0; this._dronesSpawned = 0; this._droneQueue = 0;
-    this.rifle = buildRifleMesh();
+    this.arsenal = new Arsenal(this); // your weapons (weapons.js)
   }
 
-  addTo(scene) { this.scene = scene; scene.add(this.rifle); }
+  addTo(scene) { this.scene = scene; this.arsenal.addTo(scene); }
 
   get crewOnFoot() { return !this.piloting && !this.crew.dead && !this.downed; }
   get aliveGuards() { return this.guards.filter((g) => !g.dead).length; }
@@ -222,11 +208,9 @@ class Combat {
       this._updateDrones(dt);
     }
     this._updateShots(dt);
-    this._updateRifle(dt, firing);
+    this.arsenal.update(dt, firing);
     for (const s of this.sparks) s.t += dt;
     this.sparks = this.sparks.filter((s) => s.t < 0.25);
-    for (const t of this.tracers) t.t += dt;
-    this.tracers = this.tracers.filter((t) => t.t < 0.08);
   }
 
   _updateSpawns(dt) {
@@ -369,6 +353,7 @@ class Combat {
         const len = p1.sub(p0).length(), r = this.solid(p0, p1.sub(p0).scale(1 / len), len);
         if (r != null) consider(r / len, "rock");
       }
+      if (hit === "crew" && this.arsenal.deflecting(s)) { this.arsenal.deflect(s); s.life = 0; continue; } // the blade knocks it back
       if (hit) {
         const at = p0.add(p1.sub(p0).scale(hitT));
         this.sparks.push({ pos: at, t: 0 });
@@ -380,69 +365,66 @@ class Combat {
     this.shots = this.shots.filter((s) => s.life > 0);
   }
 
-  // ------------------------------------------------------------- your rifle
-  /** R: put a fresh charge cell in the rifle. */
-  reload() {
-    if (this.reloading > 0 || this.ammo >= this.specs.rifle.cell) return;
-    this.reloading = this.specs.rifle.reloadTime;
+  // --------------------------------------------------- your weapons hitting
+  /** R: reload the weapon in your hands. */
+  reload() { this.arsenal.reload(); }
+
+  raiseAlarm(msg = "Shots fired — the alarm is going off!") {
+    if (this.heist.alarm) return;
+    this.heist.alarm = true; this.heist.noise = 100; this.heist.say(msg);
   }
 
-  _updateRifle(dt, firing) {
-    const sp = this.specs.rifle, c = this.crew;
-    this._fireCooldown -= dt;
-    const show = this.crewOnFoot && c.view === "first" && c.mode !== "zip";
-    this.rifle.visible = show;
-    if (!this.crewOnFoot) return;
-    const right = c.heading.cross(c.up), eye = c.eye;
-    const gunPos = eye.add(right.scale(0.22)).sub(c.up.scale(0.2)).add(c.look.scale(0.5));
-    const recoil = Math.max(0, this._fireCooldown) * 0.4;
-    // Reloading: the rifle dips while a fresh cell goes in.
-    if (this.reloading > 0) {
-      this.reloading -= dt;
-      if (this.reloading <= 0) { this.reloading = 0; this.ammo = sp.cell; }
-    }
-    const dip = this.reloading > 0 ? Math.sin(Math.PI * (1 - this.reloading / sp.reloadTime)) * 0.25 : 0;
-    setMeshFrame(this.rifle, gunPos.sub(c.look.scale(recoil)).sub(c.up.scale(dip)), c.look, c.up);
-    if (firing && this.ammo <= 0) this.reload(); // empty: reload by itself
-    if (firing && !c.carrying) c.aimLock = Math.max(c.aimLock || 0, 0.8); // third person: turn to face the aim
-    if (!firing || this._fireCooldown > 0 || this.reloading > 0 || this.ammo <= 0 || this.power < sp.power || c.carrying) return;
-    this.ammo--;
-    this._fireCooldown = sp.interval;
-    this.power -= sp.power;
-
-    // Shoot along the crosshair (the camera's line in third person).
-    const ray = c.aimRay ? c.aimRay() : { o: eye, d: c.look };
-    const dir = spreadDir(ray.d, sp.spread), end = ray.o.add(dir.scale(sp.range));
-    let hitT = null, hit = null;
-    const consider = (t, what) => { if (t != null && (hitT == null || t < hitT)) { hitT = t; hit = what; } };
+  /** Everything along a ray, nearest first: [{ t, at, g | d | tu | train | rock, mult }]. */
+  _rayAll(o, dir, range, { headshots = true } = {}) {
+    const end = o.add(dir.scale(range)), list = [];
+    const add = (t, h) => { if (t != null) list.push({ t, at: o.add(dir.scale(range * t)), ...h }); };
     for (const g of this.guards) {
       if (g.dead) continue;
-      consider(segSphere(ray.o, end, g.m.position.add(g.m.up.scale(1.0)), 0.45), { g, dmg: sp.damage });
-      consider(segSphere(ray.o, end, g.m.position.add(g.m.up.scale(1.65)), 0.3), { g, dmg: sp.damage * 2 }); // headshot
+      const tb = segSphere(o, end, g.m.position.add(g.m.up.scale(1.0)), 0.45);
+      const th = headshots ? segSphere(o, end, g.m.position.add(g.m.up.scale(1.65)), 0.3) : null;
+      if (th != null && (tb == null || th <= tb)) add(th, { g, mult: 2 }); else add(tb, { g, mult: 1 }); // headshot = double
     }
-    for (const d of this.drones) if (!d.dead) consider(segSphere(ray.o, end, d.pos, 0.9), { d });
-    for (const tu of this.turrets) if (!tu.dead) consider(segSphere(ray.o, end, this._turretPos(tu).add(tu.car.up.scale(1.3 * tu.t.scale)), 2.2 * tu.t.scale), { tu });
-    consider(this._hitCars(ray.o, end), { train: true });
-    if (this.solid) { const r = this.solid(ray.o, dir, sp.range); if (r != null) consider(r / sp.range, { rock: true }); }
+    for (const d of this.drones) if (!d.dead) add(segSphere(o, end, d.pos, 0.9), { d });
+    for (const tu of this.turrets) if (!tu.dead) add(segSphere(o, end, this._turretPos(tu).add(tu.car.up.scale(1.3 * tu.t.scale)), 2.2 * tu.t.scale), { tu });
+    add(this._hitCars(o, end), { train: true });
+    if (this.solid) { const r = this.solid(o, dir, range); if (r != null) add(r / range, { rock: true }); }
+    return list.sort((a, b) => a.t - b.t);
+  }
 
-    const at = hitT == null ? end : ray.o.add(dir.scale(sp.range * hitT));
-    const rf = c.view === "third" && c.rig && c.rig.rifleFrame;
-    const muzzle = rf ? rf.o.add(rf.F.scale(0.55)) : gunPos.add(c.look.scale(0.6));
-    this.tracers.push({ a: muzzle, b: at, t: 0 });
-    if (hitT != null) this.sparks.push({ pos: at, t: 0 });
-    if (!hit || hit.rock) return;
-    if (!this.heist.alarm) { this.heist.alarm = true; this.heist.noise = 100; this.heist.say("Shots fired — the alarm is going off!"); }
-    if (hit.g) {
-      hit.g.health -= hit.dmg;
+  /** First thing a shot hits → { hit, at, ... } (hit false = nothing, at = the end of the range). */
+  rayFirst(o, dir, range, opts) {
+    const h = this._rayAll(o, dir, range, opts)[0];
+    return h ? { ...h, hit: true } : { hit: false, at: o.add(dir.scale(range)) };
+  }
+
+  /** A piercing beam: every enemy up to the first solid thing → { enemies, end, blocker }. */
+  rayPierce(o, dir, range) {
+    const enemies = [];
+    for (const h of this._rayAll(o, dir, range)) {
+      if (h.train || h.rock) return { enemies, end: h.at, blocker: true };
+      enemies.push(h);
+    }
+    return { enemies, end: o.add(dir.scale(range)), blocker: false };
+  }
+
+  /** Damage whatever `hit` is ({ g | d | tu | train | rock, at, mult }). Hitting the Theocracy sets off the alarm. */
+  applyHit(hit, dmg, { noSpark = false, quietSparks = false } = {}) {
+    if (!hit || hit.hit === false) return;
+    if (!noSpark && !quietSparks && hit.at) this.sparks.push({ pos: hit.at, t: 0 });
+    if (!hit.g && !hit.d && !hit.tu && !hit.train) return; // rock
+    this.raiseAlarm();
+    dmg *= hit.mult || 1;
+    if (hit.g && !hit.g.dead) {
+      hit.g.health -= dmg;
       if (hit.g.health <= 0) { hit.g.dead = true; hit.g.m.dead = true; this.heist.say("Guard down."); }
     }
-    if (hit.d) {
-      hit.d.health -= sp.damage;
+    if (hit.d && !hit.d.dead) {
+      hit.d.health -= dmg;
       if (hit.d.health <= 0) { hit.d.dead = true; scorch(hit.d.mesh); this.heist.say("Drone down."); }
     }
-    if (hit.tu) {
-      hit.tu.health -= sp.damage;
-      if (hit.tu.health <= 0) { hit.tu.dead = true; scorch(hit.tu.t.mesh); this.heist.blasts.push({ pos: at, t: 0 }); this.heist.say("Turret destroyed!"); }
+    if (hit.tu && !hit.tu.dead) {
+      hit.tu.health -= dmg;
+      if (hit.tu.health <= 0) { hit.tu.dead = true; scorch(hit.tu.t.mesh); this.heist.blasts.push({ pos: hit.at || this._turretPos(hit.tu), t: 0 }); this.heist.say("Turret destroyed!"); }
     }
   }
 
@@ -459,11 +441,7 @@ class Combat {
         scene.stroke({ stroke: color, lineWidth: color === "#9ff4ff" ? 4 : 3 });
       }
     }
-    if (this.tracers.length) {
-      scene.beginPath();
-      for (const t of this.tracers) { scene.moveTo(t.a.x, t.a.y, t.a.z); scene.lineTo(t.b.x, t.b.y, t.b.z); }
-      scene.stroke({ stroke: "#5fe8ff", lineWidth: 2 });
-    }
+    this.arsenal.draw(scene);
     if (this.sparks.length) {
       scene.beginPath();
       for (const s of this.sparks) {

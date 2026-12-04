@@ -5,18 +5,20 @@
 // with two round goggles and a respirator (twin gas filters), antenna, ear
 // modules and lamp; hydrogen generator on the back with a backpack on top,
 // side water canisters, belt pouches, thigh holster, wrist display, magnetic
-// boots with glowing soles and heel thrusters, a rifle corded to the
-// generator — and cloth (scarf, half cape or long cloak) that flaps in the wind.
+// boots with glowing soles and heel thrusters, a weapon (weapons.js) on a
+// swinging power cord from the generator — and cloth (scarf, half cape or long cloak) that flaps in the wind.
 //
-// Animated: walk / run cycle, aiming (head and rifle follow the look),
-// jumping, boost jets, hanging on the grapple line, carrying a crate, downed.
+// Animated: walk / run cycle, aiming (head and gun follow the look), sword
+// swings, grenade throws, jumping, boost jets, hanging on the grapple line,
+// carrying a crate, downed.
 //
 //   const rig = new SuitRig(SUIT_COLORS.raider, { cloth: "halfcape" });
 //   rig.addTo(scene);
-//   rig.update(dt, feetPosition, forward, up, { visible, speed, mode, carrying, aim, boost, dead });
+//   rig.update(dt, feetPosition, forward, up, { visible, speed, mode, carrying, aim, boost, dead, weapon });
+//   (weapon: { id, swing: { p, type } | null, throwP, anim } — see Arsenal.publish)
 //
 // Body-local space: +X forward, +Y up, +Z right, feet at y = 0.
-// Needs: 3d.js, train.js (CarBuilder, setMeshFrame, rotateAroundAxis).
+// Needs: 3d.js, train.js (CarBuilder, setMeshFrame, rotateAroundAxis), weapons.js.
 // =============================================================================
 
 const SUIT_COLORS = {
@@ -254,21 +256,6 @@ function buildSuitBoot(c) {
   return b.mesh.fixOverlaps();
 }
 
-/** Corded pulse rifle. Origin: the grip; barrel along +X. */
-function buildSuitRifle(c) {
-  const b = new CarBuilder(c.dark);
-  b.box(-0.12, 0.22, -0.03, 0.06, -0.03, 0.03, c.dark);
-  b.box(0.14, 0.36, -0.015, 0.055, -0.036, 0.036, c.plate);                         // shroud
-  b.cylX(0.36, 0.55, 0.02, 0, 0.017, 8, c.steel);                                    // barrel
-  for (const x of [0.4, 0.44, 0.48]) b.cylX(x, x + 0.015, 0.02, 0, 0.026, 8, c.glow); // coil
-  b.box(-0.32, -0.12, -0.05, 0.04, -0.024, 0.024, c.plate);                          // stock
-  b.box(-0.02, 0.03, -0.13, -0.03, -0.019, 0.019, c.joint);                          // grip
-  b.box(0.05, 0.11, -0.11, -0.03, -0.022, 0.022, c.glow);                            // charge cell
-  b.box(-0.03, 0.12, 0.06, 0.1, -0.017, 0.017, c.joint);                             // scope
-  b.box(0.12, 0.125, 0.065, 0.095, -0.012, 0.012, c.goggle);
-  return b.mesh.fixOverlaps();
-}
-
 /** Boost jet under a boot (scaled along -Y by strength). */
 function buildSuitFlame(c) {
   const b = new CarBuilder(c.glow.fill);
@@ -445,19 +432,18 @@ class SuitRig {
     this.thigh = [buildSuitThigh(c, -1), buildSuitThigh(c, 1)];
     this.shin = [buildSuitShin(c), buildSuitShin(c)];
     this.boot = [buildSuitBoot(c), buildSuitBoot(c)];
-    this.rifle = buildSuitRifle(c);
+    this.weaponId = "rifle";
+    this.weapon = new WeaponModel("rifle", c);
     this.flame = [buildSuitFlame(c), buildSuitFlame(c)];
     this.scarfWrap = buildScarfWrap(c);
     this.cloth = new SuitCloth(c.cloth);
     this.cloth.setStyle(cloth);
     // Heat vision: people are hot, the generator's glow hottest; cloth and rifle cooler.
     for (const m of [this.pelvis, this.torso, this.head, ...this.upperArm, ...this.forearm, ...this.thigh, ...this.shin, ...this.boot]) m.heat = 0.78;
-    this.rifle.heat = 0.5; this.cloth.mesh.heat = 0.5; this.scarfWrap.heat = 0.55;
+    this.cloth.mesh.heat = 0.5; this.scarfWrap.heat = 0.55;
     for (const f of this.flame) f.heat = 1;
-    // Power cord from the generator to the rifle: a chain of line segments.
-    this._cordPts = Array.from({ length: 9 }, () => new Point(0, 0, 0));
-    this.cord = new Mesh(this._cordPts.slice(1).map((p, i) => ({ points: [this._cordPts[i], p] })),
-      normalizeStyle({ stroke: "#1b1f24", lineWidth: 2.5 }));
+    // Power cord from the generator to the weapon: swings, sags, stays off the body.
+    this.cord = new PowerCord({ points: 14, width: 3 });
     this.phase = 0;
     this.ang = null;
     this.time = Math.random() * 10;
@@ -468,14 +454,24 @@ class SuitRig {
 
   get meshes() {
     return [this.pelvis, this.torso, this.head, ...this.upperArm, ...this.forearm, ...this.thigh, ...this.shin,
-      ...this.boot, this.rifle, ...this.flame, this.scarfWrap, this.cloth.mesh, this.cord];
+      ...this.boot, ...this.weapon.meshes, ...this.flame, this.scarfWrap, this.cloth.mesh, this.cord.mesh];
   }
-  addTo(scene) { for (const m of this.meshes) scene.add(m); }
-  removeFrom(scene) { for (const m of this.meshes) scene.remove(m); }
+  addTo(scene) { this._scene = scene; for (const m of this.meshes) scene.add(m); }
+  removeFrom(scene) { this._scene = null; for (const m of this.meshes) scene.remove(m); }
+
+  /** Swap the weapon in the hands (rifle, scatter, lance, blade, drone, grenade). */
+  setWeapon(id) {
+    if (id === this.weaponId || !WEAPON_BUILDERS[id]) return;
+    if (this._scene) this.weapon.removeFrom(this._scene);
+    this.weaponId = id;
+    this.weapon = new WeaponModel(id, this.colors);
+    if (this._scene) this.weapon.addTo(this._scene);
+  }
 
   /** Joint angles (degrees) for the current state. */
   _targets(dt, st) {
-    const T = { bob: 0, lean: 0, head: 0, th: [0, 0], sh: [-5, -5], bt: [0, 0], ua: [0, 0], out: [6, 6], fa: [10, 10], rifle: "hold" };
+    const T = { bob: 0, lean: 0, twist: 0, head: 0, th: [0, 0], sh: [-5, -5], bt: [0, 0], ua: [0, 0], out: [6, 6], fa: [10, 10], rifle: "hold" };
+    const w = st.weapon || {}, kind = WEAPON_KIND[w.id || this.weaponId] || "gun";
     const aim = Math.max(-70, Math.min(70, st.aim || 0));
     const speed = st.speed || 0;
     this.time += dt;
@@ -514,16 +510,42 @@ class SuitRig {
       T.bob = -0.035 * a * Math.abs(s) - 0.05 * run + Math.sin(this.time * 1.9) * 0.004;
       T.lean = 3 * a + 10 * run;
     }
+    T.head = aim;
     if (st.carrying) {
       T.ua = [42, 42]; T.out = [8, 8]; T.fa = [52, 52]; T.rifle = "back";
-    } else {
+    } else if (kind === "gun") {
       holdArms(T.lean);
+    } else if (kind === "blade") {
+      // Right hand: the sword (ready, or a swing: wind up → strike → back). Left: guard.
+      // [upper arm, out, forearm, torso twist]
+      const ready = [25 + aim * 0.5, 18, 75, 0];
+      const keys = [[[160, 50, 25, -25], [25, -30, 30, 30]], [[75, -45, 70, 35], [85, 70, 15, -35]], [[175, 10, 45, 0], [45, 5, 10, 0]]];
+      let k = ready;
+      if (w.swing) {
+        const [wu, sk] = keys[w.swing.type], p = w.swing.p, sm = (t) => t * t * (3 - 2 * t);
+        const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+        k = p < 0.22 ? mix(ready, wu, sm(p / 0.22)) : p < 0.5 ? mix(wu, sk, sm((p - 0.22) / 0.28)) : mix(sk, ready, sm((p - 0.5) / 0.5));
+        if (w.swing.type === 2) T.lean += 15 * Math.sin(Math.PI * Math.min(1, p / 0.6));
+      }
+      T.ua = [30, k[0]]; T.out = [15, k[1]]; T.fa = [50, k[2]]; T.twist = k[3];
+    } else if (kind === "pad") {
+      T.ua = [38, 38]; T.out = [-14, -10]; T.fa = [84, 84];
+    } else { // grenade: held at the chest; throw = arm back, then over the top
+      const idle = [30, 15, 85, 25, 40], back = [-45, 25, 100, 80, 10], release = [150, 10, 10, 30, 30];
+      let k = idle;
+      const p = w.throwP;
+      if (p >= 0) {
+        const sm = (t) => t * t * (3 - 2 * t), mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+        k = p < 0.4 ? mix(idle, back, sm(p / 0.4)) : p < 0.55 ? mix(back, release, sm((p - 0.4) / 0.15)) : mix(release, idle, sm((p - 0.55) / 0.45));
+        T.twist = p < 0.4 ? -25 * sm(p / 0.4) : p < 0.55 ? 20 : 20 * (1 - sm((p - 0.55) / 0.45));
+      }
+      T.ua = [k[3], k[0]]; T.out = [10, k[1]]; T.fa = [k[4], k[2]];
     }
-    T.head = aim;
     return T;
   }
 
   update(dt, pos, F, U, st) {
+    if (st.weapon && st.weapon.id !== this.weaponId) this.setWeapon(st.weapon.id);
     const vis = !!st.visible;
     for (const m of this.meshes) m.visible = vis;
     const c = this.colors;
@@ -535,7 +557,8 @@ class SuitRig {
     // Ease joints toward the pose.
     const T = this._targets(dt, st);
     if (!this.ang) this.ang = JSON.parse(JSON.stringify(T));
-    const e = dt > 0 ? 1 - Math.exp(-14 * dt) : 1;
+    const fast = st.weapon && (st.weapon.swing || st.weapon.throwP >= 0);
+    const e = dt > 0 ? 1 - Math.exp(-(fast ? 40 : 14) * dt) : 1;
     const ease = (cur, tgt) => (Array.isArray(tgt) ? tgt.map((t, i) => cur[i] + (t - cur[i]) * e) : typeof tgt === "number" ? cur + (tgt - cur) * e : tgt);
     for (const key of Object.keys(T)) this.ang[key] = ease(this.ang[key], T[key]);
     const A = this.ang;
@@ -545,16 +568,20 @@ class SuitRig {
     const pelvis = _child(body, 0, 0.93 + A.bob, 0);
     const torsoPitch = -A.lean + (st.dead ? 0 : (A.head || 0) * 0.2);
     const torso = _child(pelvis, 0, 0.05, 0, torsoPitch);
+    if (A.twist) { torso.F = rotateAroundAxis(torso.F, torso.U, A.twist); torso.S = rotateAroundAxis(torso.S, torso.U, A.twist); }
+    this.torsoFrame = torso;
     const head = _child(torso, 0, 0.55, 0, Math.max(-55, Math.min(55, A.head - torsoPitch)));
     _place(this.pelvis, pelvis);
     _place(this.torso, torso);
     _place(this.head, head);
     _place(this.scarfWrap, torso);
 
+    let rightFore = null;
     for (let i = 0; i < 2; i++) {
       const s = i ? 1 : -1;
       const ua = _child(torso, 0, 0.46, s * 0.235, A.ua[i] - torsoPitch * 0.0, -s * A.out[i]);
       const fa = _child(ua, 0, -0.29, 0, A.fa[i]);
+      if (i) rightFore = fa;
       _place(this.upperArm[i], ua);
       _place(this.forearm[i], fa);
       const th = _child(pelvis, 0, 0, s * 0.1, A.th[i], -s * 2);
@@ -568,28 +595,38 @@ class SuitRig {
       this.flame[i].scale.set(1, 0.3 + 1.7 * boost, 1);
     }
 
-    // Rifle: in the hands (pointing where you look) or slung on the back.
+    // Weapon: in the hands, or slung on the back.
+    const w = st.weapon || {}, kind = WEAPON_KIND[this.weaponId] || "gun";
+    const anim = w.anim ? { ...w.anim } : { time: this.time, spin: this.time * 150 };
     let rf;
-    if (A.rifle === "hold") {
+    if (A.rifle === "hold" && kind === "gun") {
       const aimRel = (st.aim || 0) - torsoPitch;
-      rf = _child(_child(torso, 0, 0.33, 0.11, aimRel), 0.34, -0.08, 0);
+      rf = _child(_child(torso, 0, 0.33, 0.11, aimRel), 0.34 - 0.06 * (anim.kick || 0), -0.08, 0);
+    } else if (A.rifle === "hold" && kind === "blade") {
+      const fa = rightFore; // fist grip: the blade leans a little past the knuckles
+      rf = { o: _frameAt(fa, 0.0, -0.31, 0), F: rotateAroundAxis(fa.F, fa.S, -20), U: rotateAroundAxis(fa.U, fa.S, -20) };
+    } else if (A.rifle === "hold" && kind === "grenade") {
+      const fa = rightFore;
+      rf = { o: _frameAt(fa, 0.0, -0.3, 0), F: fa.U.scale(-1), U: fa.F };
+    } else if (A.rifle === "hold" && kind === "pad") {
+      rf = _child(torso, 0.4, 0.36, 0, 40);
     } else {
       const F2 = rotateAroundAxis(torso.U, torso.F, 35);
       rf = { o: _frameAt(torso, -0.37, 0.27, 0), F: F2, U: torso.F.scale(-1) };
+      if (kind === "blade") anim.extend = 0;
+      if (kind === "grenade" || kind === "pad") anim.hidden = true;
     }
-    _place(this.rifle, rf);
+    if (!vis) anim.hidden = true;
+    this.weapon.place(rf, anim);
     this.rifleFrame = rf;
 
-    // Power cord: generator port → back of the rifle, sagging.
-    const a = _frameAt(torso, -0.25, 0.07, 0.11);
-    const b = rf.o.add(rf.F.scale(-0.1)).sub(rf.U.scale(0.04));
-    const mid = a.lerp(b, 0.5).sub(U.scale(0.22));
-    this._cordPts.forEach((p, i) => {
-      const t = i / (this._cordPts.length - 1);
-      const q = a.scale((1 - t) * (1 - t)).add(mid.scale(2 * t * (1 - t))).add(b.scale(t * t));
-      p.set(q.x, q.y, q.z);
-    });
-    this.cord.changed();
+    // Power cord: generator port → the weapon's socket (or clipped to the belt), swinging.
+    const spec = WEAPON_SPECS[this.weaponId];
+    const port = _frameAt(torso, -0.25, 0.07, 0.11);
+    const corded = spec.corded && !anim.hidden;
+    const end = corded ? this.weapon.socket : _frameAt(pelvis, -0.06, 0.0, 0.2);
+    const neck = _frameAt(torso, 0, 0.5, 0), knee = body.o.add(body.U.scale(0.35));
+    this.cord.update(dt, port, end, corded ? spec.cord : 0.55, [[pelvis.o, neck, 0.19], [knee, pelvis.o, 0.13]]);
 
     // Cloth.
     this.cloth.update(dt, torso, body);
