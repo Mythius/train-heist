@@ -341,6 +341,125 @@ class Mesh {
     return face;
   }
 
+  /**
+   * Overlap check: finds faces that lie in the same plane and cover each other
+   * (e.g. a box pressed flat against a wall). Those flicker ("z-fighting")
+   * because the depth buffer can't tell which is in front. Fixes them:
+   *   - a face completely covered by other faces in its plane is hidden anyway
+   *     (it's pressed against something) → removed;
+   *   - a face only partly covered is pushed a hair into its own object, so the
+   *     surface it touches wins.
+   * Run it once after building a mesh. Returns this; the counts are kept in
+   * mesh.overlaps = { removed, pushed }.
+   */
+  fixOverlaps({ tolerance = 0.002, push = 0.006 } = {}) {
+    const faces = this.faces;
+    const info = faces.map((f) => {
+      if (f.points.length < 3) return null;
+      const n = newellNormal(f.points);
+      if (!n.x && !n.y && !n.z) return null;
+      // One direction per plane (so a wall and a box's back face, which point
+      // opposite ways, land together).
+      const big = Math.abs(n.x) > Math.abs(n.y) ? (Math.abs(n.x) > Math.abs(n.z) ? n.x : n.z) : (Math.abs(n.y) > Math.abs(n.z) ? n.y : n.z);
+      const s = big < 0 ? -1 : 1;
+      const N = new Point(n.x * s, n.y * s, n.z * s);
+      const p0 = f.points[0];
+      // 2-D axes in the plane.
+      const ref = Math.abs(N.x) < 0.9 ? new Point(1, 0, 0) : new Point(0, 1, 0);
+      const U = ref.cross(N).normalize(), V = N.cross(U);
+      const flat = f.points.map((p) => [p.dot(U), p.dot(V)]);
+      let area = 0;
+      for (let i = 0; i < flat.length; i++) {
+        const a = flat[i], b = flat[(i + 1) % flat.length];
+        area += a[0] * b[1] - b[0] * a[1];
+      }
+      return { N, d: p0.dot(N), U, V, flat, area: Math.abs(area) / 2 };
+    });
+
+    // Group by plane: same direction, then same distance (within tolerance).
+    const byDir = new Map();
+    info.forEach((f, i) => {
+      if (!f || f.area < 1e-6) return;
+      const key = `${f.N.x.toFixed(3)},${f.N.y.toFixed(3)},${f.N.z.toFixed(3)}`;
+      if (!byDir.has(key)) byDir.set(key, []);
+      byDir.get(key).push(i);
+    });
+    const groups = [];
+    for (const list of byDir.values()) {
+      list.sort((a, b) => info[a].d - info[b].d);
+      let g = [list[0]];
+      for (let k = 1; k < list.length; k++) {
+        if (info[list[k]].d - info[g[g.length - 1]].d <= tolerance) g.push(list[k]);
+        else { if (g.length > 1) groups.push(g); g = [list[k]]; }
+      }
+      if (g.length > 1) groups.push(g);
+    }
+    if (!groups.length) { this.overlaps = { removed: 0, pushed: 0 }; return this; }
+
+    const inside = (q, poly) => {
+      let c = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, yi] = poly[i], [xj, yj] = poly[j];
+        if ((yi > q[1]) !== (yj > q[1]) && q[0] < ((xj - xi) * (q[1] - yi)) / (yj - yi) + xi) c = !c;
+      }
+      return c;
+    };
+    // Sample points just inside a face: centre, near each corner, near each edge middle.
+    const samples = (f, U, V) => {
+      const pts = faces[f].points.map((p) => [p.dot(U), p.dot(V)]);
+      const c = pts.reduce((s, p) => [s[0] + p[0] / pts.length, s[1] + p[1] / pts.length], [0, 0]);
+      const towards = (p, t) => [c[0] + (p[0] - c[0]) * t, c[1] + (p[1] - c[1]) * t];
+      const out = [c];
+      pts.forEach((p, i) => {
+        const q = pts[(i + 1) % pts.length];
+        out.push(towards(p, 0.97), towards([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 0.97), towards(p, 0.5));
+      });
+      return out;
+    };
+
+    // Which faces touch which (shared corners) — tells us which side a face's object is on.
+    const corner = new Map();
+    const ck = (p) => `${Math.round(p.x * 1000)},${Math.round(p.y * 1000)},${Math.round(p.z * 1000)}`;
+    faces.forEach((f, i) => { for (const p of f.points) { const k = ck(p); if (!corner.has(k)) corner.set(k, []); corner.get(k).push(i); } });
+
+    const removed = new Set();
+    let pushed = 0;
+    for (const g of groups) {
+      g.sort((a, b) => info[a].area - info[b].area); // smaller faces lose
+      for (let gi = 0; gi < g.length; gi++) {
+        const a = g[gi];
+        // Smaller faces were already settled, so only compare with bigger ones.
+        const others = g.slice(gi + 1);
+        if (!others.length) continue;
+        const { U, V } = info[a];
+        const polys = others.map((b) => faces[b].points.map((p) => [p.dot(U), p.dot(V)]));
+        const mine = faces[a].points.map((p) => [p.dot(U), p.dot(V)]);
+        const s = samples(a, U, V);
+        const hits = s.filter((q) => polys.some((poly) => inside(q, poly))).length;
+        if (hits === s.length) { removed.add(a); continue; }
+        // Bigger faces can still poke into this one without covering its sample points.
+        if (!hits && !others.some((b) => samples(b, U, V).some((q) => inside(q, mine)))) continue;
+        // Push this face a hair into its own object (towards the faces it touches).
+        const N = info[a].N;
+        let side = 0;
+        const near = new Set();
+        for (const p of faces[a].points) for (const b of corner.get(ck(p)) || []) if (b !== a && !g.includes(b)) near.add(b);
+        for (const b of near) {
+          const pts = faces[b].points;
+          const c = pts.reduce((s2, p) => s2.add(p.scale(1 / pts.length)), new Point(0, 0, 0));
+          side += c.dot(N) - info[a].d;
+        }
+        if (Math.abs(side) < 1e-9) continue; // a lone flat decal — leave it
+        const off = N.scale(Math.sign(side) * push);
+        faces[a].points = faces[a].points.map((p) => p.add(off));
+        pushed++;
+      }
+    }
+    if (removed.size) this.faces = faces.filter((f, i) => !removed.has(i));
+    this.overlaps = { removed: removed.size, pushed };
+    return this.changed();
+  }
+
   /** Returns a function mapping a local Point to a new world Point. */
   worldTransform() {
     const { position: P, rotation: R, scale: S } = this;

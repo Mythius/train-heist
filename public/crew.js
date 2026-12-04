@@ -23,6 +23,9 @@ const CREW_SPECS = {
   runSpeed: 7.5,      // holding Shift
   carrySpeed: 2.6,    // carrying a crate (no running)
   jumpSpeed: 5.2,     // m/s upward (≈ 1.4 m high jump)
+  boostUp: 6.0,       // boost jump: suit thrusters kick you up this fast (m/s), once per jump (≈ 4.5 m total)
+  boostPush: 4.0,     //   …and this much forward, the way you're looking (m/s)
+  boostCost: 30,      //   generator power it uses (when the suit has a generator)
   gravity: 9.8,
   airDrag: 0.15,      // how fast the air slows you once you leave the train (per second)
   airControl: 2.5,    // how much you can steer in the air (m/s²)
@@ -209,7 +212,7 @@ function buildSuitMesh(colors = SUIT_COLORS.raider) {
   b.box(-0.3, -0.12, 1.0, 1.4, -0.16, 0.16, c.joint);
   b.box(-0.31, -0.3, 1.1, 1.3, -0.08, 0.08, c.glow || SUIT_GLOW);
   b.boxPair(-0.05, 0.05, 1.47, 1.5, 0.27, 0.39, c.glow || SUIT_GLOW); // shoulder lights
-  return b.mesh.changed();
+  return b.mesh.fixOverlaps();
 }
 
 // -----------------------------------------------------------------------------
@@ -280,6 +283,7 @@ class CrewMember {
   /** input: forward (-1..1), strafe (-1..1, + = right), run (0/1), jump (0/1). */
   update(dt, input = {}) {
     if (this.dead) { this._syncMesh(); return; }
+    if (this.boostFlash) this.boostFlash = Math.max(0, this.boostFlash - dt);
     this._updateGrapple(dt);
     if (this.mode === "deck") this._updateDeck(dt, input);
     else if (this.mode === "zip") this._updateZip(dt, input);
@@ -336,6 +340,7 @@ class CrewMember {
 
   _leave(p, extra) {
     this._blend = null;
+    this._boosts = 1;
     this.velocity = p.velocity().add(extra);
     this.mode = "air";
     this.plat = null;
@@ -366,7 +371,14 @@ class CrewMember {
     if (this.mode === "ground") {
       const speed = this.carrying ? sp.carrySpeed : run ? sp.runSpeed : sp.walkSpeed;
       this.velocity = new Point(mv.x * speed, this.velocity.y, mv.z * speed);
-      if (jump) { this.velocity = this.velocity.add(new Point(0, sp.jumpSpeed, 0)); this.mode = "air"; this._airTime = 0; }
+      if (jump) { this.velocity = this.velocity.add(new Point(0, sp.jumpSpeed, 0)); this.mode = "air"; this._airTime = 0; this._boosts = 1; }
+    } else if (jump && this._boosts > 0 && this._airTime > 0.1 && !this.carrying && (!this.canBoost || this.canBoost())) {
+      // Boost jump: press jump again in the air — the suit thrusters fire once.
+      this._boosts--;
+      const push = this.heading.scale(sp.boostPush);
+      this.velocity = new Point(this.velocity.x + push.x, Math.max(this.velocity.y, 0) + sp.boostUp, this.velocity.z + push.z);
+      this.boostFlash = 0.35;
+      if (this.onBoost) this.onBoost(sp.boostCost);
     } else {
       // Air: gravity, a little drag (the train pulls away from you), slight steering.
       const drag = Math.exp(-sp.airDrag * dt);
@@ -409,7 +421,7 @@ class CrewMember {
         this.mode = "ground";
         this.velocity = new Point(this.velocity.x, 0, this.velocity.z);
       } else if (this.mode === "ground" && (hit == null || hit > 1.5)) {
-        this.mode = "air"; this._airTime = 1; // walked off an edge
+        this.mode = "air"; this._airTime = 1; this._boosts = 1; // walked off an edge
       } else if (this.mode === "ground" && hit != null) {
         next = probeFrom.add(down.scale(hit)); // follow the slope
       }
@@ -457,7 +469,7 @@ class CrewMember {
   }
 
   releaseGrapple() {
-    if (this.mode === "zip") { this.mode = "air"; this._airTime = 0.2; }
+    if (this.mode === "zip") { this.mode = "air"; this._airTime = 0.2; this._boosts = 1; }
     this.grapple = null;
   }
 

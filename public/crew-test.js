@@ -89,7 +89,7 @@ function drawHud() {
     `${where}`,
     `train ${(train.speed * 3.6).toFixed(0)} km/h   car tilt ${tilt.toFixed(0)}°${upsideDown}`,
     `${fps.toFixed(0)} fps   view: ${crew.view} person`,
-    `Mouse look  W/A/S/D walk  Shift run  Space jump  Right-click/G grapple`,
+    `Mouse look  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Right-click/G grapple`,
     `V view  R back onto the train  F fullscreen`,
   ];
   lines.forEach((t, i) => ctx.fillText(t, 20, 32 + i * 21));

@@ -40,7 +40,7 @@ function buildCrateMesh() {
   b.box(-h - 0.02, h + 0.02, 0.38, 0.52, -d - 0.02, d + 0.02, { fill: "#5fe8ff", shade: false }); // hydrogen-cell band
   for (const x of [-h + 0.12, h - 0.12]) b.box(x - 0.06, x + 0.06, 0, y + 0.02, -d - 0.03, d + 0.03, "#2a2e33"); // straps
   b.box(-0.15, 0.15, y, y + 0.03, -0.15, 0.15, { fill: "#ff4a3a", shade: false }); // seal
-  return b.mesh.changed();
+  return b.mesh.fixOverlaps();
 }
 
 /** Plantable charge. */
@@ -48,7 +48,7 @@ function buildChargeMesh() {
   const b = new CarBuilder("#2a2e33");
   b.box(-0.18, 0.18, 0, 0.12, -0.12, 0.12, "#2a2e33");
   b.box(-0.06, 0.06, 0.12, 0.16, -0.04, 0.04, { fill: "#ff4a3a", shade: false });
-  return b.mesh.changed();
+  return b.mesh.fixOverlaps();
 }
 
 const hash01 = (a, b) => { const h = Math.sin(a * 91.7 + b * 47.3) * 43758.5453; return h - Math.floor(h); };

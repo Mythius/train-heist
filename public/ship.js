@@ -120,7 +120,7 @@ function buildShipBody() {
   b.box(-3.4, 4.4, 1.36, 1.39, -0.12, 0.12, SC.glow);              // light strip
   b.box(CABIN_FRONT, CABIN_FRONT + 0.05, CABIN_FLOOR, 0.9, -1.3, -0.6, SC.dark); // cockpit bulkhead
   b.box(CABIN_FRONT, CABIN_FRONT + 0.05, CABIN_FLOOR, 0.9, 0.6, 1.3, SC.dark);
-  return b.mesh.changed();
+  return b.mesh.fixOverlaps();
 }
 
 /** The rear ramp. Local: hinge at the origin, ramp runs along -X, walk surface at y = 0. */
@@ -131,7 +131,7 @@ function buildRamp() {
   // Walk surface: dark grip plate, cyan light along the tip.
   b.face([[-0.2, 0.01, -w0 + 0.15], [-0.2, 0.01, w0 - 0.15], [-L + 0.2, 0.01, w1 - 0.08], [-L + 0.2, 0.01, -w1 + 0.08]], SC.trim);
   b.face([[-L + 0.05, 0.015, -w1 + 0.05], [-L + 0.05, 0.015, w1 - 0.05], [-L + 0.25, 0.015, w1 - 0.05], [-L + 0.25, 0.015, -w1 + 0.05]], SC.glow);
-  return b.mesh.changed();
+  return b.mesh.fixOverlaps();
 }
 
 /** Engine pod. Local +Y = rotor axis (points up when hovering), +X = ship forward. */
@@ -142,7 +142,7 @@ function buildNacelle() {
   b.cylY(0, 0, -1.95, -1.7, 0.6, 10, SC.glow);         // exhaust glow
   b.cylY(0, 0, 1.78, 2.0, 0.5, 8, SC.dark);            // gearbox under the hub
   b.box(0.55, 0.95, -0.9, 0.9, -0.3, 0.3, SC.trim);    // intake
-  return b.mesh.changed();
+  return b.mesh.fixOverlaps();
 }
 
 /** Three-blade rotor in its own plane (local Y = axis) plus a faint blur disc. */
@@ -166,7 +166,7 @@ function buildRotor() {
     disc.push([Math.cos(a) * ROTOR.radius, 0, Math.sin(a) * ROTOR.radius]);
   }
   b.face(disc, SC.disc);
-  return b.mesh.changed();
+  return b.mesh.fixOverlaps();
 }
 
 /** What the pilot sees around them in cockpit view (the hull is hidden then). */
@@ -184,7 +184,7 @@ function buildCockpit() {
   pillar(1.02, 0.02, 7.35, 1.36, 5.8);
   b.box(5.2, 5.8, 1.32, 1.44, -1.1, 1.1, SC.trim);             // roof edge
   b.boxPair(5.0, 7.35, -0.02, 0.04, 1.0, 1.1, SC.trim);        // side sills
-  return b.mesh.changed();
+  return b.mesh.fixOverlaps();
 }
 
 // -----------------------------------------------------------------------------

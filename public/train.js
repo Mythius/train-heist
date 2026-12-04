@@ -676,7 +676,7 @@ function buildHatchMesh() {
   b.box(-h - 0.06, h + 0.06, 0, 0.14, -h - 0.06, h + 0.06, { fill: TC.plate, stroke: TC.trim });
   b.box(-0.25, 0.25, 0.14, 0.24, 0.35, 0.45, TC.trim);         // handle
   b.box(-h + 0.1, -h + 0.35, 0.14, 0.16, -0.2, 0.2, TC.marker); // lock light
-  return b.mesh.changed();
+  return b.mesh.fixOverlaps();
 }
 
 /** Maglev pod wrapping the rail beam, centred at x. */
@@ -725,7 +725,7 @@ function buildTurretMesh() {
   b.box(3.8, 6.3, 1.18, 1.32, 0.2, 0.25, TC.glow);                 // rail-gun rails
   b.box(3.8, 6.3, 1.18, 1.32, -0.25, -0.2, TC.glow);
   b.box(6.3, 7.0, 0.95, 1.55, -0.32, 0.32, TC.trim);               // muzzle
-  return b.mesh.changed();
+  return b.mesh.fixOverlaps();
 }
 
 /**
@@ -757,7 +757,7 @@ const CAR_TYPES = {
     b.box(2.2, 2.6, 5.2, 5.45, -1.3, 1.3, TC.trim);
     // Hatch behind the cab.
     b.box(-5.3, -4.1, 5.2, 5.33, -0.6, 0.6, TC.plate);
-    return { length: L, mesh: b.mesh.changed(), turrets: [{ x: -7.0, y: 5.2, scale: 0.72, baseYaw: 180 }] };
+    return { length: L, mesh: b.mesh.fixOverlaps(), turrets: [{ x: -7.0, y: 5.2, scale: 0.72, baseYaw: 180 }] };
   },
 
   cargo() {
@@ -794,7 +794,7 @@ const CAR_TYPES = {
     b.boxPair(1.15, 1.35, 2.5, 3.1, 2.08, 2.16, TC.trim);
     // Armour ribs.
     for (const x of [-6.4, -4.6, -2.6, 2.6, 4.6, 6.4]) b.boxPair(x - 0.15, x + 0.15, 1.25, 4.3, 2.0, 2.1, TC.hullDark);
-    return { length: L, mesh: b.mesh.changed(), turrets: [], hatches: hatchX.map((x) => ({ x })) };
+    return { length: L, mesh: b.mesh.fixOverlaps(), turrets: [], hatches: hatchX.map((x) => ({ x })) };
   },
 
   gun() {
@@ -804,7 +804,7 @@ const CAR_TYPES = {
     b.boxPair(-L / 2, L / 2, 2.2, 2.5, 2.0, 2.1, TC.trim);           // armour belt
     for (const x of [-4.8, -3.3, 3.3, 4.8]) b.box(x - 0.6, x + 0.6, 3.8, 4.3, -1.0, 1.0, TC.plate); // ammo lockers
     b.box(-L / 2 + 0.3, -L / 2 + 1.3, 3.8, 4.0, -0.6, 0.6, TC.plate); // access hatch
-    return { length: L, mesh: b.mesh.changed(), turrets: [{ x: 0, y: 3.8, scale: 1 }] };
+    return { length: L, mesh: b.mesh.fixOverlaps(), turrets: [{ x: 0, y: 3.8, scale: 1 }] };
   },
 
   tanker() {
@@ -821,7 +821,7 @@ const CAR_TYPES = {
     b.cylY(0, 0, 6.1, 6.35, 0.3, 8, TC.glow);                         // pump port
     b.box(-6.6, -6.2, 2.2, 5.7, -0.3, 0.3, TC.trim);                  // end ladders
     b.box(6.2, 6.6, 2.2, 5.7, -0.3, 0.3, TC.trim);
-    return { length: L, mesh: b.mesh.changed(), turrets: [] };
+    return { length: L, mesh: b.mesh.fixOverlaps(), turrets: [] };
   },
 };
 

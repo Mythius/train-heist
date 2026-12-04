@@ -21,10 +21,13 @@ const ship = new Ship(spawnShip());
 ship.addTo(scene);
 const carPlatforms = makeCarPlatforms(train);
 const crew = new CrewMember({ platforms: [...carPlatforms, ship.platform], solid });
+// Boost jump runs on the suit generator (set up after combat exists, below).
 crew.addTo(scene);
 const heist = new Heist({ train, ship, crew, carPlatforms });
 heist.addTo(scene);
 const combat = new Combat({ train, ship, crew, heist, carPlatforms, solid });
+crew.canBoost = () => combat.power >= crew.specs.boostCost;
+crew.onBoost = (cost) => { combat.power -= cost; };
 combat.addTo(scene);
 const camera = new FreeCamera();
 
@@ -183,11 +186,24 @@ function frame(now) {
 
   drawSnow(camera, dt);
   drawGrapple();
+  drawBoost();
   heist.draw(scene);
   combat.draw(scene);
   scene.drawFrom(camera);
   drawHud();
   requestAnimationFrame(frame);
+}
+
+// Suit thrusters firing (boost jump): short cyan jets under the boots.
+function drawBoost() {
+  if (!crew.boostFlash) return;
+  const p = crew.position, a = crew.boostFlash / 0.35;
+  for (const [dx, dz] of [[0.12, 0.12], [-0.12, 0.12], [0.12, -0.12], [-0.12, -0.12]]) {
+    scene.beginPath();
+    scene.moveTo(p.x + dx, p.y + 0.15, p.z + dz);
+    scene.lineTo(p.x + dx * 1.5, p.y - 0.4 - 0.9 * a, p.z + dz * 1.5);
+    scene.stroke({ stroke: `rgba(95,232,255,${(0.35 + 0.6 * a).toFixed(2)})`, lineWidth: 5 });
+  }
 }
 
 function drawGrapple() {
@@ -223,7 +239,7 @@ function drawHud() {
     lines.push(
       `ON FOOT  ${where}`,
       `Autopilot: ${ap} (${err.toFixed(1)} m off)   ramp ${ship.rampOpen >= 1 ? "open" : ship.rampOpen <= 0 ? "shut" : "moving"}`,
-      `Mouse look  W/A/S/D walk  Shift run  Space jump  Left-click shoot  Right-click/G grapple`,
+      `Mouse look  W/A/S/D walk  Shift run  Space jump (again in the air: boost)  Left-click shoot  Right-click/G grapple`,
       nearCockpit() ? `E  take the controls` : `Walk to the front of the cabin and press E to fly`,
       `V view  R restart  F fullscreen`,
     );

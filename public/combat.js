@@ -65,7 +65,7 @@ function buildDroneMesh() {
     b.cylY(x, z, 0.1, 0.12, 0.38, 10, { fill: "rgba(200,210,220,0.25)", shade: false }); // rotor disc
   }
   b.box(-0.2, 0.2, -0.22, -0.15, -0.2, 0.2, { fill: "#ff3b30", shade: false });
-  return b.mesh.changed();
+  return b.mesh.fixOverlaps();
 }
 
 function buildRifleMesh() {
@@ -75,7 +75,7 @@ function buildRifleMesh() {
   b.box(-0.08, 0.26, 0.05, 0.065, -0.012, 0.012, { fill: "#5fe8ff", shade: false }); // power line
   b.box(0.0, 0.06, -0.16, -0.05, -0.025, 0.025, "#2a2e33");               // grip
   b.box(-0.14, -0.12, -0.04, 0.03, -0.02, 0.02, "#2a2e33");               // cord socket
-  return b.mesh.changed();
+  return b.mesh.fixOverlaps();
 }
 
 class Combat {
