@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && echo \"Auto git pull at session start:\" && git pull --ff-only 2>&1 || echo \"WARNING: git pull failed. Local work may conflict with collaborators' changes on GitHub - resolve before editing.\"",
+            "timeout": 60,
+            "statusMessage": "Pulling latest changes from GitHub..."
+          }
+        ]
+      }
+    ]
+  }
+}
