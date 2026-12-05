@@ -75,6 +75,7 @@ class Heist {
     // happened here; poseOf(playerId) → { position, heading, up } of another player.
     this.send = null;
     this.poseOf = null;
+    this.lootFromHost = false;  // multiplayer, not the host: the loot total comes from the host
 
     train.cars.forEach((car, ci) => {
       if (!car.hatches.length) return;
@@ -110,6 +111,7 @@ class Heist {
   _crateEvent(cr) {
     const i = this.crates.indexOf(cr), ev = { k: "crate", i, s: cr.state };
     if (cr.state === "placed") Object.assign(ev, { p: this._platId(cr.plat), x: cr.x, y: cr.y, z: cr.z });
+    if (cr.state === "winch") ev.len = this.winch.length; // so everyone's cable reels it up together
     this._emit(ev);
   }
 
@@ -140,6 +142,7 @@ class Heist {
         cr.state = "placed"; cr.by = null; cr.plat = this._plat(ev.p) || cr.plat; cr.x = ev.x; cr.y = ev.y; cr.z = ev.z;
       } else if (ev.s === "winch") {
         cr.state = "winch"; cr.by = null; this.winch.crate = cr;
+        if (ev.len != null) this.winch.length = Math.max(1.2, ev.len - this.specs.winchReel * (ev.age || 0));
         this.say(`${name} hooked a crate — reeling up ($${cr.value.toLocaleString()})`);
       } else if (ev.s === "lost") {
         cr.state = "lost"; cr.by = null; cr.mesh.visible = false;
@@ -386,7 +389,8 @@ class Heist {
     if (w.crate) {
       w.length = Math.max(0, w.length - sp.winchReel * dt);
       if (w.length < 1.2) {
-        this.loot += w.crate.value; this.stowed++;
+        // Money: the room host's game keeps the count (multiplayer); solo, it's ours.
+        if (!this.lootFromHost) { this.loot += w.crate.value; this.stowed++; }
         w.crate.state = "stowed"; w.crate.mesh.visible = false;
         this.say(`Crate aboard! +$${w.crate.value.toLocaleString()}`);
         w.crate = null;
@@ -451,21 +455,29 @@ class Heist {
     }
     // Cutting: sparks running around the hatch edge.
     const a = this.action;
-    if (a && a.kind === "cut") {
-      const car = this.train.cars.find((cc) => cc.hatches.includes(a.hatch)), h = a.hatch;
-      const u = (a.t / this.specs.cutTime) * 4, side = Math.floor(u) % 4, f = u - Math.floor(u), s = h.half;
-      const corners = [[-s, -s], [s, -s], [s, s], [-s, s], [-s, -s]];
-      const px = corners[side][0] + (corners[side + 1][0] - corners[side][0]) * f;
-      const pz = corners[side][1] + (corners[side + 1][1] - corners[side][1]) * f;
-      const p = frameWorld(car, h.x + px, h.y + 0.1, h.z + pz);
-      scene.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const r = (k) => hash01(this.train.time * 60 + i, k) - 0.5;
-        const d = car.up.scale(0.5 + r(1) + 0.5).add(car.forward.scale(r(2) * 1.6)).add(car.forward.cross(car.up).scale(r(3) * 1.6));
-        scene.moveTo(p.x, p.y, p.z); scene.lineTo(p.x + d.x * 0.5, p.y + d.y * 0.5, p.z + d.z * 0.5);
-      }
-      scene.stroke({ stroke: "#ffd27a", lineWidth: 2 });
+    if (a && a.kind === "cut") this.drawCutSparks(scene, a.hatch, a.t);
+    this._drawBlasts(scene);
+  }
+
+  /** Sparks running around hatch h's edge, t seconds into cutting (also another player's). */
+  drawCutSparks(scene, h, t) {
+    const car = this.train.cars.find((cc) => cc.hatches.includes(h));
+    if (!car) return;
+    const u = (t / this.specs.cutTime) * 4, side = Math.floor(u) % 4, f = u - Math.floor(u), s = h.half;
+    const corners = [[-s, -s], [s, -s], [s, s], [-s, s], [-s, -s]];
+    const px = corners[side][0] + (corners[side + 1][0] - corners[side][0]) * f;
+    const pz = corners[side][1] + (corners[side + 1][1] - corners[side][1]) * f;
+    const p = frameWorld(car, h.x + px, h.y + 0.1, h.z + pz);
+    scene.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = (k) => hash01(this.train.time * 60 + i, k) - 0.5;
+      const d = car.up.scale(0.5 + r(1) + 0.5).add(car.forward.scale(r(2) * 1.6)).add(car.forward.cross(car.up).scale(r(3) * 1.6));
+      scene.moveTo(p.x, p.y, p.z); scene.lineTo(p.x + d.x * 0.5, p.y + d.y * 0.5, p.z + d.z * 0.5);
     }
+    scene.stroke({ stroke: "#ffd27a", lineWidth: 2 });
+  }
+
+  _drawBlasts(scene) {
     // Blasts: an expanding burst.
     for (const b of this.blasts) {
       const r = 1 + b.t * 9, fade = Math.max(0, 1 - b.t / 1.2);

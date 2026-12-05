@@ -18,12 +18,18 @@
 //             everyone, and each player takes their own hits.
 //   HEIST     hatches opened, charges planted, crates picked up / put down /
 //             hooked to the winch: everyone sees it. Late joiners get caught up.
+//   MONEY     the host's game counts the loot and everyone shows that total.
+//   NOISE     the loudest player's noise is everyone's.
+//   GEAR      grapple lines, hatch-cutting sparks, the hunter drone (on your
+//             back or flying) and its shots, thrown grenades and their blasts.
+//
+// RULE: every new feature has to be shared here too (see the designer's notes).
 //
 // Needs: 3d.js, train.js, ship.js, suit.js, crew.js, net.js.
 // =============================================================================
 
 const MP_SEND_HZ = 15;
-const MP_FX_COLORS = ["#5fe8ff", "#ffd27a", "#ffffff", "#ffe2a8"];
+const MP_FX_COLORS = ["#5fe8ff", "#ffd27a", "#ffffff", "#ffe2a8", "#9ff4ff"];
 
 const _v = (p) => [+p.x.toFixed(3), +p.y.toFixed(3), +p.z.toFixed(3)];
 const _p = (a) => new Point(a[0], a[1], a[2]);
@@ -42,7 +48,7 @@ class RemotePlayer {
     this.look = new Point(1, 0, 0);
     this.up = new Point(0, 1, 0);
   }
-  remove() { this.rig.removeFrom(this.scene); }
+  remove() { this.rig.removeFrom(this.scene); if (this.drone) this.drone.removeFrom(this.scene); }
 }
 
 class Multiplayer {
@@ -65,7 +71,8 @@ class Multiplayer {
     this._seen = new WeakSet(); // fx already sent
     this._outFx = [];
     this.fx = [];              // remote shots to draw: { a, b, t, life, color, w }
-    this.bolts = [];           // remote ship bolts: { pos, vel, life }
+    this.bolts = [];           // remote ship / drone bolts: { pos, vel, life, color, len }
+    this.rings = [];           // remote blast rings: { p, r, color, t }
     this._outShots = [];
     this._foesT = 0;
     this._knownIds = new Set();
@@ -155,6 +162,7 @@ class Multiplayer {
     } else if (d.k === "foes" && !this.net.isHost) {
       const age = Math.min(0.3, this.net.rtt / 2);
       this.combat.applySnapshot(d, age);
+      if (d.loot != null) { this.heist.loot = d.loot; this.heist.stowed = d.stowed; }
       for (const [p, v, life, crew, ship, color] of d.shots || []) {
         const vel = _p(v);
         this.combat.shots.push({ pos: _p(p).add(vel.scale(age)), vel, life: life - age, crew, ship, color });
@@ -168,7 +176,9 @@ class Multiplayer {
   }
 
   _addFx(f) {
-    if (f[0] === "b") this.bolts.push({ pos: _p(f[1]), vel: _p(f[2]), life: f[3] });
+    if (f[0] === "b") this.bolts.push({ pos: _p(f[1]), vel: _p(f[2]), life: f[3], color: "#ffd27a", len: 7 });
+    else if (f[0] === "db") this.bolts.push({ pos: _p(f[1]), vel: _p(f[2]), life: f[3], color: "#9ff4ff", len: 1.4 });
+    else if (f[0] === "ring") this.rings.push({ p: _p(f[1]), r: f[2], color: f[3], t: 0 });
     else this.fx.push({ a: _p(f[1]), b: _p(f[2]), t: 0, life: f[0] === "beam" ? 0.35 : 0.08, color: MP_FX_COLORS[f[3]] || "#fff", w: f[0] === "beam" ? 4 : 2 });
   }
 
@@ -190,11 +200,12 @@ class Multiplayer {
     this._sendT -= dt;
     if (this._sendT <= 0) { this._sendT = 1 / MP_SEND_HZ; this._sendMe(); }
     this.heist.myId = this.net.id;
+    this.heist.lootFromHost = !this.net.isHost;
     if (this.net.isHost) {
       this._foesT -= dt;
       if (this._foesT <= 0) {
         this._foesT = 1 / MP_SEND_HZ;
-        this.net.relay({ k: "foes", ...this.combat.snapshot(), shots: this._outShots });
+        this.net.relay({ k: "foes", ...this.combat.snapshot(), shots: this._outShots, loot: this.heist.loot, stowed: this.heist.stowed });
         this._outShots = [];
       }
       this._trainT -= dt;
@@ -206,6 +217,10 @@ class Multiplayer {
     this.fx = this.fx.filter((f) => f.t < f.life);
     for (const b of this.bolts) { b.life -= dt; b.pos = b.pos.add(b.vel.scale(dt)); }
     this.bolts = this.bolts.filter((b) => b.life > 0);
+    for (const r of this.rings) r.t += dt;
+    this.rings = this.rings.filter((r) => r.t < 0.5);
+    // Noise: the loudest player sets it for everyone.
+    for (const r of this.remotes.values()) if (r.s && r.s.n > this.heist.noise && this.time - r.at < 1) this.heist.noise = r.s.n;
   }
 
   _platId(p) {
@@ -230,6 +245,8 @@ class Multiplayer {
     for (const t of fx.tracers) if (!this._seen.has(t)) { this._seen.add(t); this._outFx.push(["t", _v(ar._abs(t.a)), _v(ar._abs(t.b)), col(t.color)]); }
     for (const b of fx.beams) if (!this._seen.has(b)) { this._seen.add(b); this._outFx.push(["beam", _v(ar._abs(b.a)), _v(ar._abs(b.b)), 2]); }
     for (const b of this.combat.bolts) if (!this._seen.has(b)) { this._seen.add(b); this._outFx.push(["b", _v(b.pos), _v(b.vel), +b.life.toFixed(2)]); }
+    for (const b of ar.bolts) if (!this._seen.has(b)) { this._seen.add(b); this._outFx.push(["db", _v(b.pos), _v(b.vel), +(b.life || 0.6).toFixed(2)]); }
+    for (const r of fx.rings) if (!this._seen.has(r)) { this._seen.add(r); this._outFx.push(["ring", _v(ar._abs(r.p)), r.r, r.color]); }
     if (this._outFx.length > 40) this._outFx.splice(0, this._outFx.length - 40);
   }
 
@@ -247,6 +264,15 @@ class Multiplayer {
         cloth: c.rig.clothStyle,
       },
     };
+    d.n = Math.round(this.heist.noise);
+    const gl = c.grappleLine();
+    if (gl) d.gl = [_v(gl[0]), _v(gl[1])];
+    const act = this.heist.action;
+    if (act && act.kind === "cut") { const hid = this.heist._hatchId(act.hatch); if (hid) d.cut = [hid[0], hid[1], +act.t.toFixed(2)]; }
+    const ar = this.combat.arsenal, dr = ar.drone;
+    if (dr.state !== "docked" && dr.pos) d.dr = [_v(dr.pos), _v(dr.look || new Point(1, 0, 0))];
+    else if (!c.dead) d.dr = 1; // on the back
+    if (ar.grenades.length) d.gr = ar.grenades.map((g) => [..._v(g.pos), +g.t.toFixed(2)]);
     if (id) { d.plat = id; d.l = [+c.x.toFixed(3), +c.foot.toFixed(3), +c.z.toFixed(3)]; }
     else { d.pos = _v(c.position); d.vel = _v(c.velocity || new Point(0, 0, 0)); }
     if (this.ownsShip) {
@@ -289,6 +315,23 @@ class Multiplayer {
     if (stale) st.visible = false;
     if (s.dead) r.rig.update(dt, r.pos.add(U.scale(0.17)), U.scale(-1), h.scale(-1), st);
     else r.rig.update(dt, r.pos, h, U, st);
+    // Their hunter drone: on their back, or flying.
+    if (!r.drone) { r.drone = new WeaponModel("hunter", SUIT_COLORS.raider); r.drone.addTo(this.scene); }
+    const m = r.drone;
+    if (Array.isArray(s.dr) && !stale) {
+      const at = _p(s.dr[0]);
+      r.dronePos = r.dronePos && r.dronePos.sub(at).length() < 8 ? r.dronePos.lerp(at, k) : at;
+      const F = _p(s.dr[1]), Uy = new Point(0, 1, 0), Ff = F.sub(Uy.scale(F.dot(Uy)));
+      m.place({ o: r.dronePos, F: Ff.length() > 1e-3 ? Ff.normalize() : new Point(1, 0, 0), U: Uy }, { time: this.time, spin: this.time * 2600, thrust: 0.5 });
+      m.visible = true;
+    } else if (s.dr === 1 && st.visible && r.rig.torsoFrame) {
+      const tf = r.rig.torsoFrame;
+      m.place({ o: frameAtPoint(tf, -0.25, 0.675, 0), F: tf.F.scale(-1), U: tf.U, S: tf.S.scale(-1), scale: 0.6 }, { time: this.time, spin: 0, thrust: 0 });
+      m.visible = true;
+      m.byName.thrust.mesh.visible = false;
+      for (let i = 0; i < 4; i++) m.byName[`disc${i}`].mesh.visible = false;
+      r.dronePos = null;
+    } else m.visible = false;
   }
 
   /**
@@ -357,13 +400,45 @@ class Multiplayer {
       scene.beginPath(); scene.moveTo(f.a.x, f.a.y, f.a.z); scene.lineTo(f.b.x, f.b.y, f.b.z);
       scene.stroke({ stroke: f.color, lineWidth: f.w });
     }
-    if (this.bolts.length) {
+    for (const b of this.bolts) {
+      const tail = b.pos.sub(b.vel.normalize().scale(b.len));
+      scene.beginPath(); scene.moveTo(b.pos.x, b.pos.y, b.pos.z); scene.lineTo(tail.x, tail.y, tail.z);
+      scene.stroke({ stroke: b.color, lineWidth: 3 });
+    }
+    // Blast rings (grenades, lance hits).
+    for (const r of this.rings) {
+      const k = r.t / 0.5, rad = r.r * (0.2 + 0.8 * Math.sqrt(k)), p = r.p;
       scene.beginPath();
-      for (const b of this.bolts) {
-        const tail = b.pos.sub(b.vel.normalize().scale(7));
-        scene.moveTo(b.pos.x, b.pos.y, b.pos.z); scene.lineTo(tail.x, tail.y, tail.z);
+      for (const [ax, bx] of [[[1, 0, 0], [0, 0, 1]], [[1, 0, 0], [0, 1, 0]], [[0, 1, 0], [0, 0, 1]]]) {
+        for (let i = 0; i <= 24; i++) {
+          const th = (i / 24) * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
+          const x = p.x + (ax[0] * c + bx[0] * sn) * rad, y = p.y + (ax[1] * c + bx[1] * sn) * rad, z = p.z + (ax[2] * c + bx[2] * sn) * rad;
+          if (i === 0) scene.moveTo(x, y, z); else scene.lineTo(x, y, z);
+        }
       }
-      scene.stroke({ stroke: "#ffd27a", lineWidth: 3 });
+      scene.stroke({ stroke: `rgba(${r.color},${(1 - k).toFixed(2)})`, lineWidth: 3 });
+    }
+    for (const r of this.remotes.values()) {
+      const s = r.s;
+      if (!s || this.time - r.at > 3) continue;
+      // Grapple line: from their hand (where they are now) to the hook.
+      if (s.gl && r.pos) {
+        const hand = r.pos.add(r.up.scale(1.25)), hook = _p(s.gl[1]);
+        scene.beginPath(); scene.moveTo(hand.x, hand.y, hand.z); scene.lineTo(hook.x, hook.y, hook.z);
+        scene.stroke({ stroke: "#1b1f24", lineWidth: 2 });
+      }
+      // Cutting a hatch.
+      if (s.cut) {
+        const car = this.train.cars[s.cut[0]], h = car && car.hatches[s.cut[1]];
+        if (h && h.state === "closed") this.heist.drawCutSparks(scene, h, s.cut[2] + (this.time - r.at));
+      }
+      // Thrown grenades: blinking red light.
+      for (const g of s.gr || []) {
+        const p = new Point(g[0], g[1], g[2]), on = Math.sin((g[3] + this.time - r.at) * 14) > 0, q = 0.07;
+        scene.beginPath();
+        for (const d of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) { scene.moveTo(p.x - d[0] * q, p.y - d[1] * q, p.z - d[2] * q); scene.lineTo(p.x + d[0] * q, p.y + d[1] * q, p.z + d[2] * q); }
+        scene.stroke({ stroke: on ? "#ff3b30" : "#2a2d31", lineWidth: on ? 7 : 5 });
+      }
     }
   }
 
