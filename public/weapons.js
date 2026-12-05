@@ -27,11 +27,11 @@
 // =============================================================================
 
 const WEAPON_SPECS = {
-  rifle:   { name: "Pulse rifle",    short: "Rifle",    key: "4", corded: true,  cord: 0.95, damage: 20, interval: 0.16, power: 5, range: 160, spread: 0.4, cell: 20, reloadTime: 1.6 },
-  scatter: { name: "Scatter cannon", short: "Scatter", key: "5", corded: true,  cord: 0.95, pellets: 9, damage: 11, interval: 0.8, power: 14, range: 45, spread: 4.5, cell: 6, reloadTime: 2.2 },
-  lance:   { name: "Rail lance",     short: "Lance",    key: "6", corded: true,  cord: 1.05, damage: 140, chargeTime: 1.0, minCharge: 0.3, interval: 0.5, power: 30, range: 450, cell: 4, reloadTime: 2.6 },
-  blade:   { name: "Arc blade",      short: "Blade",    key: "7", corded: true,  cord: 1.35, damage: 45, reach: 2.9, swingTime: 0.42, comboReset: 0.9, power: 6, ignite: 0.3 },
-  drone:   { name: "Hunter drone",   short: "Drone",    key: "8", corded: false, cord: 0.8, damage: 8, interval: 0.32, range: 55, drain: 2.5, boltSpeed: 140, spread: 1.2 },
+  rifle:   { name: "Pulse rifle",    short: "Rifle",    key: "1", corded: true,  cord: 0.95, damage: 20, interval: 0.16, power: 5, range: 160, spread: 0.4, cell: 20, reloadTime: 1.6 },
+  scatter: { name: "Scatter cannon", short: "Scatter", key: "2", corded: true,  cord: 0.95, pellets: 9, damage: 11, interval: 0.8, power: 14, range: 45, spread: 4.5, cell: 6, reloadTime: 2.2 },
+  lance:   { name: "Rail lance",     short: "Lance",    key: "3", corded: true,  cord: 1.05, damage: 140, chargeTime: 1.0, minCharge: 0.3, interval: 0.5, power: 30, range: 450, cell: 4, reloadTime: 2.6 },
+  blade:   { name: "Arc blade",      short: "Blade",    key: "4", corded: true,  cord: 1.35, damage: 45, reach: 2.9, swingTime: 0.42, comboReset: 0.9, power: 6, ignite: 0.3 },
+  drone:   { name: "Hunter drone",   short: "Drone",    key: "5", corded: false, cord: 0.8, damage: 8, interval: 0.32, range: 55, drain: 2.5, boltSpeed: 140, spread: 1.2 },
   grenade: { name: "Mag grenade",    short: "Grenade",  key: "9", corded: false, cord: 0.8, damage: 110, radius: 7, fuse: 2.2, throwSpeed: 19, power: 20, cell: 4, rechargeTime: 10, throwTime: 0.55 },
 };
 const WEAPON_ORDER = ["rifle", "scatter", "lance", "blade", "drone", "grenade"];

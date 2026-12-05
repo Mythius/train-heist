@@ -246,7 +246,7 @@ class Combat {
   // ------------------------------------------------------------------ update
   /**
    * input: firing (left mouse held, on foot), shipFiring (left mouse held, flying),
-   * shipAim { o, d } (the crosshair's line: the camera's position and forward).
+   * shipAim { o, d } (the aimer's line: from the nose, along where the pilot aims).
    */
   update(dt, { firing = false, shipFiring = false, shipAim = null, topFiring = false, topAim = null } = {}) {
     this._updateTopGun(dt, topFiring, topAim);
@@ -447,7 +447,7 @@ class Combat {
       // Where the crosshair is: the first thing on its line (or far along it).
       const h = this.rayFirst(aim.o, aim.d, G.range);
       const target = h.hit ? h.at : aim.o.add(aim.d.scale(G.range * 0.7));
-      const F = ship.frame.forward, cosCone = Math.cos(G.cone * DEG);
+      const F = aim.d, cosCone = Math.cos(G.cone * DEG); // guns swivel to the aimer, then bend a little toward what's on its line
       while (this._gunCool <= 0 && !this.gunLocked) {
         this._gunCool += 1 / G.rate;
         const m = G.muzzles[this._gunBarrel++ % G.muzzles.length];

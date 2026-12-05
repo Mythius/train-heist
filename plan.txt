@@ -583,3 +583,7 @@ so we never lose track.)
              raised while landed), radar (top right while aboard, 500 m),
              and a top gun turret a passenger mans from the back of the
              cabin (E). All shared in multiplayer.
+2026-12-04 - Keys changed again: E gets in / out of the pilot's seat. Q
+             opens / closes the back hatch (from anywhere). Ctrl = boost
+             while flying. Number keys: 1-5 weapons (rifle, scatter, lance,
+             blade, drone), 6-9 tools (6 hack, 7 cut, 8 charge, 9 grenade).

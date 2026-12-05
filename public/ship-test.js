@@ -38,7 +38,7 @@ canvas.addEventListener("click", () => { if (document.pointerLockElement !== can
 document.addEventListener("mousemove", (e) => {
   if (document.pointerLockElement !== canvas) return;
   mouseTurn -= e.movementX * 0.12;
-  ship.lookPitch = Math.max(-70, Math.min(50, ship.lookPitch - e.movementY * 0.12));
+  ship.moveAim(-e.movementY * 0.12);
 });
 
 // ---- loop ----

@@ -23,8 +23,11 @@ const SHIP_SPECS = {
   climbSpeed: 25,
   accel: 18,           // m/s² — how hard it can speed up / slow down (its "weight")
   climbAccel: 14,
-  turnRate: 62,        // degrees/second, fastest it can turn (keys or mouse)
-  turnResponse: 3.3,   // how quickly a turn builds up / settles (lower = heavier, smoother)
+  turnRate: 62,        // degrees/second, fastest it can turn with the arrow keys
+  turnResponse: 3.3,   // how quickly a key turn builds up / settles (lower = heavier, smoother)
+  mouseTurnRate: 220,  // degrees/second, fastest the mouse can spin it
+  mouseResponse: 14,   // how tightly the ship follows the mouse (higher = snappier)
+  aimUp: 75, aimDown: 75, // how far the aimer (mouse up/down) goes above / below level, degrees
   inputResponse: 4,    // how quickly W/A/S/D/Space/Shift ramp in and out (lower = smoother)
   radius: 6,           // collision size of the body
 };
@@ -110,13 +113,14 @@ const FLARES = { salvos: 4, perSalvo: 6, recharge: 20, life: 5.5, decoyRange: 22
  * (within `cone` degrees of the nose). Firing builds heat; at 100% they lock
  * until they've cooled to `unlock`.
  */
+// The guns swivel up and down with the aimer (SHIP_SPECS.aimUp / aimDown).
 const SHIP_GUNS = {
   rate: 14,           // shots per second (the four barrels take turns)
   damage: 20,
   speed: 650,         // m/s (plus the ship's own speed)
   range: 650,
   spread: 0.35,       // degrees
-  cone: 14,           // how far off the nose they can swing to meet the crosshair
+  cone: 14,           // how far the bolts can bend off the aimer's line to meet what's on it
   heatPerShot: 3.2,   // % per shot…
   cool: 22,           // …and % cooled per second
   unlock: 35,         // overheated: locked until this cool
@@ -369,7 +373,7 @@ class Ship {
     this.pitch = 0;          // visual nose up/down from accelerating
     this.roll = 0;           // visual bank from strafing / turning
     this.tilt = 0;           // engine tilt: 0 = rotors up (hover), 90 = rotors forward
-    this.lookPitch = -5;     // cockpit view: how far the pilot looks up/down
+    this.aimPitch = 0;       // the aimer: degrees above (+) / below (-) level, mouse up/down
     this.camDist = 34;       // chase view: how far behind the camera sits (mouse wheel zooms)
     this.freeYaw = 0;        // free look (hold right mouse): camera turned away from the nose, degrees
     this.freePitch = 0;
@@ -475,12 +479,15 @@ class Ship {
     for (const k of ["forward", "strafe", "lift"]) this._stick[k] += ((input[k] || 0) - this._stick[k]) * ramp;
     const { forward, strafe, lift } = this._stick;
 
-    // Turning has weight: the mouse asks for an amount of turn, keys ask for a turn speed;
-    // the ship eases toward that speed (never faster than turnRate) and eases out again.
+    // Turning: the mouse asks for an amount of turn and the ship spins to it quickly;
+    // keys ask for a turn speed and ease in and out (with weight).
     this._pendingYaw += mouseTurn;
-    const wantRate = Math.max(-sp.turnRate, Math.min(sp.turnRate,
-      turn * sp.turnRate + this._pendingYaw * sp.turnResponse));
-    this._yawRate += (wantRate - this._yawRate) * (1 - Math.exp(-sp.turnResponse * 2 * dt));
+    const mouse = Math.abs(this._pendingYaw) > 0.05;
+    const cap = mouse ? sp.mouseTurnRate : sp.turnRate;
+    const wantRate = Math.max(-cap, Math.min(cap,
+      turn * sp.turnRate + this._pendingYaw * (mouse ? sp.mouseResponse : sp.turnResponse)));
+    const resp = mouse ? sp.mouseResponse * 1.5 : sp.turnResponse * 2;
+    this._yawRate += (wantRate - this._yawRate) * (1 - Math.exp(-resp * dt));
     const dYaw = this._yawRate * dt;
     this.yaw += dYaw;
     if (!turn) this._pendingYaw -= dYaw;
@@ -627,24 +634,31 @@ class Ship {
     }, collide);
   }
 
+  /** Mouse up/down: move the aimer (degrees, + = up). */
+  moveAim(deg) { this.aimPitch = Math.max(-this.specs.aimDown, Math.min(this.specs.aimUp, this.aimPitch + deg)); }
+  /** Where the aimer points (world): the ship's heading, tilted up/down by aimPitch. */
+  get aimDir() { return rotateAroundAxis(this.headingForward, this.headingRight, this.aimPitch); }
+  /** Where the aimer's line starts (the nose, level with the chin guns). */
+  get aimOrigin() { return this.toWorld(8, -1.2, 0); }
+
   /** Aims a FreeCamera from the pilot's seat, or from behind the ship. */
   cameraView(camera) {
     const { forward: F, up: U, right: S } = this.frame;
     if (this.view === "cockpit") {
       const eye = this.toWorld(6.1, 0.85, 0);
       const F1 = rotateAroundAxis(F, U, this.freeYaw), S1 = rotateAroundAxis(S, U, this.freeYaw);
-      const pitch = Math.max(-80, Math.min(70, this.lookPitch + this.freePitch));
+      const pitch = Math.max(-80, Math.min(70, this.aimPitch * 0.7 - 4 + this.freePitch));
       camera.setFrame(eye, rotateAroundAxis(F1, S1, pitch), rotateAroundAxis(U, S1, pitch));
     } else {
       // Camera on a boom behind the ship: zoom = boom length, free look swings it around.
-      const up = new Point(0, 1, 0), F0 = this.headingForward, d = this.camDist;
-      const back = rotateAroundAxis(F0.scale(-1), up, this.freeYaw);
-      const elev = Math.max(-60, Math.min(80, 18 + this.freePitch));
-      const boom = rotateAroundAxis(back, back.cross(up).normalize(), elev);
-      const eye = this.position.add(boom.scale(d * 1.05));
-      const ahead = this.position.sub(eye); ahead.y = 0;
-      const target = this.position.add(ahead.normalize().scale(12 * d / 34)).add(new Point(0, 2, 0));
-      camera.setFrame(eye, target.sub(eye), up);
+      // It tilts part of the way with the aimer, so the aimer stays on screen.
+      const up = new Point(0, 1, 0), d = this.camDist;
+      const Fh = rotateAroundAxis(this.headingForward, up, this.freeYaw), Rh = Fh.cross(up).normalize();
+      const look = Math.max(-80, Math.min(80, -14 + this.aimPitch * 0.8 + this.freePitch));
+      const dir = rotateAroundAxis(Fh, Rh, look);
+      const target = this.position.add(Fh.scale(12 * d / 34)).add(up.scale(2));
+      const eye = target.sub(dir.scale(d * 1.25));
+      camera.setFrame(eye, dir, up);
     }
   }
 

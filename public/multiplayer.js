@@ -178,6 +178,9 @@ class Multiplayer {
       }
     } else if (d.k === "dmg" && this.net.isHost) {
       this.combat.remoteDamage(d.kind, d.i, d.dmg);
+    } else if (d.k === "ramp" && this.ownsShip) {
+      this.ship.rampTarget = this.ship.rampTarget ? 0 : 1;
+      this.heist.say(`${this.net.nameOf(from)} ${this.ship.rampTarget ? "opened" : "closed"} the back hatch`);
     } else if (d.k === "hold" && this.ownsShip) {
       this.hooks.toggleHold();
       this.heist.say(`${this.net.nameOf(from)} switched the autopilot`);
@@ -414,6 +417,8 @@ class Multiplayer {
 
   /** On foot, not the owner: ask the owner's game to switch hover / keep pace. */
   requestHold() { this.net.relay({ k: "hold" }); }
+  /** Not the owner: ask the owner's game to open / close the back hatch. */
+  requestRamp() { this.net.relay({ k: "ramp" }); }
 
   // --------------------------------------------------------------------- draw
   /** Remote shots (before scene.drawFrom). */

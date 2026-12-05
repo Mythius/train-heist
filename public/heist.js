@@ -2,8 +2,8 @@
 // heist.js — getting into the cars and getting the goods out (Step 3):
 //
 //   HATCHES  on cargo-car roofs. Three ways in:
-//              hack   hold 1, 4 s, quiet
-//              cut    hold 2, 2.5 s, noisy (sparks)
+//              hack   hold 6, 4 s, quiet
+//              cut    hold 7, 2.5 s, noisy (sparks)
 //              blow   press 3, plants a charge; 3 s later the hatch is blown off,
 //                     the ALARM goes off, and anyone close gets knocked flying.
 //            Walk onto an open hatch to drop inside; Space under it to climb out.
@@ -508,7 +508,7 @@ class Heist {
       if (!ctx.hook && this.winch.length <= 1) lines.push("The winch drops when nobody is flying the ship");
     } else if (ctx.crate) lines.push(`E  pick up crate ($${ctx.crate.value.toLocaleString()})`);
     if (ctx.hatch && ctx.hatch.state === "closed" && !c.carrying && !this.action) {
-      lines.push("Hatch:  hold 1 hack (quiet)   hold 2 cut (noisy)   3 charge (LOUD)");
+      lines.push("Hatch:  hold 6 hack (quiet)   hold 7 cut (noisy)   8 charge (LOUD)");
     }
     if (ctx.underOpen) lines.push("Space  climb out");
     if (ctx.hatch && ctx.hatch.state !== "closed" && !ctx.overOpen && c.plat && c.plat.kind === "car") lines.push("Walk onto the open hatch to drop inside");

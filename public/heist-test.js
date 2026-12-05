@@ -1,8 +1,8 @@
 // =============================================================================
 // heist-test.js — the boarding loop (open /heist-test.html):
-//   fly up beside the train → Z: leave the controls (autopilot holds the spot,
+//   fly up beside the train → E: leave the controls (autopilot holds the spot,
 //   ramp opens) → walk off the ramp or grapple down → walk the train →
-//   open a cargo-car hatch (1 hack / 2 cut / 3 charge) → drop in → E grab a
+//   open a cargo-car hatch (6 hack / 7 cut / 8 charge) → drop in → E grab a
 //   crate → climb out → E hook it to the ship's winch → grapple back onto the
 //   ramp → E at the front of the cabin: fly again.
 // World: test-world.js. Click to grab the mouse.
@@ -207,6 +207,9 @@ let freeLook = false;     // holding right mouse while flying: look around witho
 function enterGame() {
   if (!document.fullscreenElement) { const r = scene.toggleFullscreen(); if (r && r.catch) r.catch(() => {}); }
   canvas.requestPointerLock();
+  // Ctrl is the boost key: catch Ctrl+W / Ctrl+S / … so the browser doesn't close the
+  // tab or open "save page" mid-flight (works in fullscreen in Chrome / Edge).
+  if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "KeyF", "KeyR", "KeyN", "KeyT"]).catch(() => {});
 }
 addEventListener("keydown", (e) => {
   if (e.target && e.target.tagName === "INPUT") return; // typing in the multiplayer panel
@@ -219,6 +222,7 @@ addEventListener("keydown", (e) => {
   if (!keys[e.code] && e.code === "Space") jumpPressed = true;
   keys[e.code] = true;
   if (e.code === "Space") e.preventDefault();
+  if (e.ctrlKey && e.code !== "ControlLeft" && e.code !== "ControlRight") e.preventDefault(); // boosting: not a browser shortcut
   // Z: autopilot. Flying: leave the controls; the autopilot keeps pace with the
   // train (or hovers, if the train is far) and the back hatch opens. On foot:
   // switch the autopilot between hovering in place and keeping pace.
@@ -229,18 +233,22 @@ addEventListener("keydown", (e) => {
     } else if (!mp.ownsShip) { mp.requestHold(); heist.say("Asked the ship to switch: hover / keep pace"); }
     else toggleHold();
   }
-  // E: flying, open / close the back hatch. On foot: pick up / hook / take the controls / man the top gun.
+  // Q: open / close the back hatch (from anywhere).
+  if (e.code === "KeyQ" && !e.repeat && !ship.destroyed) {
+    if (mp.ownsShip) { ship.rampTarget = ship.rampTarget ? 0 : 1; heist.say(ship.rampTarget ? "Back hatch opening" : "Back hatch closing"); }
+    else { mp.requestRamp(); heist.say("Asked the ship to open / close the back hatch"); }
+  }
+  // E: get in / out of the pilot's seat (leaving: autopilot keeps pace, hatch opens).
+  // On foot also: pick up / hook a crate, man the top gun.
   if (e.code === "KeyE" && !e.repeat) {
-    if (piloting) {
-      ship.rampTarget = ship.rampTarget ? 0 : 1;
-      heist.say(ship.rampTarget ? "Back hatch opening" : "Back hatch closing");
-    } else if (gunning) leaveTopGun();
+    if (piloting) leaveControls();
+    else if (gunning) leaveTopGun();
     else if (!heist.interact() && !crew.carrying) {
       if (nearCockpit()) takeControls();
       else if (nearTopGun()) manTopGun();
     }
   }
-  if (e.code === "Digit3" && !e.repeat) chargePressed = true;
+  if (e.code === "Digit8" && !e.repeat) chargePressed = true;
   // V: landing gear (the pilot's).
   if (e.code === "KeyV" && !e.repeat) {
     if (!piloting) heist.say("The landing gear is in the cockpit");
@@ -271,8 +279,7 @@ addEventListener("keydown", (e) => {
   }
   if (e.code === "KeyK" && !piloting && !e.repeat && crew.toggleSkis()) heist.say(crew.skis ? "Skis on" : "Skis off");
   if (e.code === "KeyR" && !piloting) combat.reload();
-  // Weapons: Q next, 4-9 pick one (1-3 are the hatch tools).
-  if (e.code === "KeyQ" && !piloting && !e.repeat) combat.arsenal.next(e.shiftKey ? -1 : 1);
+  // Weapons on 1-5, grenade on 9 (6-8 are the hatch tools).
   const slot = WEAPON_ORDER.findIndex((id) => `Digit${WEAPON_SPECS[id].key}` === e.code);
   if (slot >= 0 && !piloting && !e.repeat) combat.arsenal.select(WEAPON_ORDER[slot]);
 });
@@ -303,7 +310,7 @@ document.addEventListener("mousemove", (e) => {
     ship.freePitch = Math.max(-70, Math.min(70, ship.freePitch - e.movementY * 0.15));
   } else if (piloting) {
     mouseTurn -= e.movementX * 0.12;
-    ship.lookPitch = Math.max(-70, Math.min(50, ship.lookPitch - e.movementY * 0.12));
+    ship.moveAim(-e.movementY * 0.12);
   } else if (gunning) {
     gunAim.yaw -= e.movementX * 0.12;
     gunAim.pitch = Math.max(-40, Math.min(85, gunAim.pitch - e.movementY * 0.12));
@@ -337,7 +344,7 @@ function frame(now) {
       strafe: k("KeyD") - k("KeyA"),
       lift: k("Space") - (k("ShiftLeft") || k("ShiftRight")),
       turn: k("ArrowLeft") - k("ArrowRight"),
-      boost: k("KeyQ"),
+      boost: k("ControlLeft") || k("ControlRight"),
       mouseTurn,
     }, collide);
     if (!freeLook) {
@@ -355,7 +362,7 @@ function frame(now) {
   }
   heist.winchDown = !piloting && !mp.remotePilot(); // the winch drops while nobody is flying
   const usedJump = heist.update(dt, piloting || gunning ? {} : {
-    hack: k("Digit1"), cut: k("Digit2"), charge: chargePressed, jump: jumpPressed,
+    hack: k("Digit6"), cut: k("Digit7"), charge: chargePressed, jump: jumpPressed,
   });
   if (gunning && ship.destroyed) leaveTopGun();
   if (gunning) {
@@ -389,7 +396,7 @@ function frame(now) {
     topFiring: firing && gunning && !combat.failed,
     topAim: gunning ? { o: camera.position.clone(), d: camera.forward } : null,
     shipFiring: firing && piloting && !combat.failed,
-    shipAim: piloting ? { o: camera.position.clone(), d: camera.forward } : null,
+    shipAim: piloting ? { o: ship.aimOrigin, d: ship.aimDir } : null,
   });
   mp.update(dt);
   mouseTurn = 0;
@@ -568,9 +575,9 @@ function drawHud() {
     lines.push(
       `PILOT   speed ${(ship.velocity.length() * 3.6).toFixed(0)} km/h   train ${(train.speed * 3.6).toFixed(0)} km/h`,
       `Train ${near.d.toFixed(0)} m away   closing ${(closing * 3.6).toFixed(0)} km/h`,
-      `Mouse turn/look  Hold right-click: look around  Wheel zoom  W/S fwd/back  A/D slide  Space/Shift up/down  Q boost`,
+      `Mouse left/right spin  Mouse up/down aim  Hold right-click: look around  Wheel zoom  W/S fwd/back  A/D slide  Space/Shift up/down  Ctrl boost`,
       `Left-click  front guns  (heat ${combat.gunHeat.toFixed(0)}%${combat.gunLocked ? " OVERHEATED" : ""})`,
-      `Z  autopilot + leave the controls (keeps pace with the train, hatch opens)    E  back hatch (${ship.rampTarget ? "open" : "shut"})`,
+      `E  leave the controls (autopilot keeps pace with the train, hatch opens)    Z  same    Q  back hatch (${ship.rampTarget ? "open" : "shut"})`,
       `F  flares (${combat.flareSalvos} left)    X  lights (${ship.lights ? "on" : "off"})    V  landing gear (${ship.gearTarget ? "down" : "up"}${ship.onGround ? ", landed" : ""})`,
       `B cloth  F1 restart  F2 ski hill  Esc leave fullscreen`,
     );
@@ -591,7 +598,7 @@ function drawHud() {
       `ON FOOT  ${where}${stance}`,
       `Autopilot: ${ap} (${err.toFixed(1)} m off)   ramp ${ship.rampOpen >= 1 ? "open" : ship.rampOpen <= 0 ? "shut" : "moving"}`,
       `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  C crouch/sneak (while running: slide)  K skis  Space jump (again in the air: boost)  Right-click/G grapple`,
-      `Left-click use weapon  Q / 4-9 switch weapon  R reload   (${weaponHint()})`,
+      `Left-click use weapon  1-5 weapons  9 grenade  R reload  Q back hatch   (${weaponHint()})`,
       nearCockpit() ? `E  take the controls` : nearTopGun() ? `E  man the top gun` : `Front of the cabin: E to fly.  Back of the cabin: E for the top gun`,
       `B cloth  L lens  F1 restart  Esc leave fullscreen`,
     );
@@ -628,12 +635,29 @@ function drawHud() {
     if (a && a.spot) { color = "#ffb43a"; hint = `${a.p.name} ${a.t.toFixed(0)} m`; }
     else if (a && a.p.kind === "ship") hint = "ramp is shut";
   }
+  // Flying: the aimer, where the front guns will hit (mouse up/down moves it).
+  if (piloting && !ship.destroyed) {
+    const h = combat.rayFirst(ship.aimOrigin, ship.aimDir, SHIP_GUNS.range);
+    const p = camera.project(h.at, W, H);
+    if (p && p.x > -50 && p.x < W + 50 && p.y > -50 && p.y < H + 50) {
+      const foe = h.g || h.d || h.tu;
+      ctx.strokeStyle = foe ? "#ff4a3a" : "#ffd27a"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 15, 0, Math.PI * 2);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(p.x + dx * 9, p.y + dy * 9); ctx.lineTo(p.x + dx * 21, p.y + dy * 21); }
+      ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle; ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+      ctx.font = "12px monospace";
+      ctx.fillText(`${ship.aimPitch >= 0 ? "+" : ""}${ship.aimPitch.toFixed(0)}°${h.hit ? `  ${h.at.sub(ship.aimOrigin).length().toFixed(0)} m` : ""}`, p.x + 24, p.y + 4);
+    }
+  }
   ctx.strokeStyle = color; ctx.lineWidth = 2;
   ctx.beginPath();
   const ar = combat.arsenal, gap = piloting || gunning ? 0 : ar.id === "scatter" ? 14 : ar.id === "lance" ? 3 : 0;
+  if (piloting) ctx.globalAlpha = 0.3; // flying: the centre mark is only a reference, the aimer is what counts
   ctx.moveTo(W / 2 - 8 - gap, H / 2); ctx.lineTo(W / 2 - gap, H / 2); ctx.moveTo(W / 2 + gap, H / 2); ctx.lineTo(W / 2 + 8 + gap, H / 2);
   ctx.moveTo(W / 2, H / 2 - 8 - gap); ctx.lineTo(W / 2, H / 2 - gap); ctx.moveTo(W / 2, H / 2 + gap); ctx.lineTo(W / 2, H / 2 + 8 + gap);
   ctx.stroke();
+  ctx.globalAlpha = 1;
   if (!piloting && !gunning && ar.id === "scatter") { ctx.beginPath(); ctx.arc(W / 2, H / 2, 26, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.stroke(); }
   if (!piloting && !gunning && ar.id === "lance" && ar.charge > 0) { // charge ring: cyan, white when full
     ctx.beginPath(); ctx.arc(W / 2, H / 2, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ar.charge);
