@@ -12,8 +12,12 @@
 //   TRAIN     the room's host sends where the train is; the others ease to it.
 //   ALARM     goes off for everyone.
 //   SHOTS     you see each other's shots (tracers, beams, ship gun bolts).
-//
-// Not shared yet (each player has their own): enemies, hatches, crates, loot.
+//   ENEMIES   the room's host runs them (guards, drones, turrets) and they go
+//             after whichever player is nearest. Everyone else sees the host's
+//             enemies; hitting one tells the host's game. Enemy shots go to
+//             everyone, and each player takes their own hits.
+//   HEIST     hatches opened, charges planted, crates picked up / put down /
+//             hooked to the winch: everyone sees it. Late joiners get caught up.
 //
 // Needs: 3d.js, train.js, ship.js, suit.js, crew.js, net.js.
 // =============================================================================
@@ -62,7 +66,20 @@ class Multiplayer {
     this._outFx = [];
     this.fx = [];              // remote shots to draw: { a, b, t, life, color, w }
     this.bolts = [];           // remote ship bolts: { pos, vel, life }
+    this._outShots = [];
+    this._foesT = 0;
+    this._knownIds = new Set();
     net.onRelay = (from, d) => this._receive(from, d);
+    // Enemies: the host's game runs them.
+    this.combat.net = {
+      authority: () => !this.active || this.net.isHost,
+      remoteCrew: () => this._remoteCrew(),
+      shot: (sh) => { if (this.active) this._outShots.push([_v(sh.pos), _v(sh.vel), +sh.life.toFixed(2), sh.crew, sh.ship, sh.color]); },
+      damage: (kind, i, dmg) => { if (i >= 0) this.net.relay({ k: "dmg", kind, i, dmg }); },
+    };
+    // Heist: hatches and crates.
+    this.heist.send = (ev) => { if (this.active) this.net.relay({ k: "ev", ev }); };
+    this.heist.poseOf = (id) => this.poseOf(id);
     const prevRoom = net.onRoom;
     net.onRoom = (room) => { prevRoom(room); this._roomChanged(room); };
   }
@@ -97,7 +114,12 @@ class Multiplayer {
     if (!this.shipOwner || !ids.has(this.shipOwner)) this.shipOwner = room.players[0].id;
     // Joined someone else's game while sitting in the pilot's seat: step into the cabin.
     if (!this.ownsShip && this.hooks.piloting()) this.hooks.leaveControls();
-    if (this.net.isHost) this._trainT = 0; // tell newcomers where the train is right away
+    const fresh = room.players.some((p) => p.id !== this.net.id && !this._knownIds.has(p.id));
+    this._knownIds = ids;
+    if (this.net.isHost) {
+      this._trainT = 0; // tell newcomers where the train is right away
+      if (fresh) this.net.relay({ k: "world", w: this.heist.worldState() });
+    }
   }
 
   // ------------------------------------------------------------------ receive
@@ -126,6 +148,19 @@ class Multiplayer {
         this.heist.say(`${this.net.nameOf(from)} set off the alarm!`);
       }
       this._alarmSent = true;
+    } else if (d.k === "ev" && d.ev) {
+      this.heist.applyEvent(from, this.net.nameOf(from), { ...d.ev, age: this.net.rtt / 2 });
+    } else if (d.k === "world" && !this.net.isHost) {
+      this.heist.applyWorldState(d.w);
+    } else if (d.k === "foes" && !this.net.isHost) {
+      const age = Math.min(0.3, this.net.rtt / 2);
+      this.combat.applySnapshot(d, age);
+      for (const [p, v, life, crew, ship, color] of d.shots || []) {
+        const vel = _p(v);
+        this.combat.shots.push({ pos: _p(p).add(vel.scale(age)), vel, life: life - age, crew, ship, color });
+      }
+    } else if (d.k === "dmg" && this.net.isHost) {
+      this.combat.remoteDamage(d.kind, d.i, d.dmg);
     } else if (d.k === "hold" && this.ownsShip) {
       this.hooks.toggleHold();
       this.heist.say(`${this.net.nameOf(from)} switched the autopilot`);
@@ -154,7 +189,14 @@ class Multiplayer {
     this._collectFx();
     this._sendT -= dt;
     if (this._sendT <= 0) { this._sendT = 1 / MP_SEND_HZ; this._sendMe(); }
+    this.heist.myId = this.net.id;
     if (this.net.isHost) {
+      this._foesT -= dt;
+      if (this._foesT <= 0) {
+        this._foesT = 1 / MP_SEND_HZ;
+        this.net.relay({ k: "foes", ...this.combat.snapshot(), shots: this._outShots });
+        this._outShots = [];
+      }
       this._trainT -= dt;
       if (this._trainT <= 0) { this._trainT = 1; this.net.relay({ k: "train", d: this.train.distance, s: this.train.speed }); }
     }
@@ -276,6 +318,33 @@ class Multiplayer {
       this.heist.say("The ship has been shot down!");
     }
     s.place();
+  }
+
+  /** The other players who are out on foot, as enemy targets. */
+  _remoteCrew() {
+    const out = [];
+    for (const r of this.remotes.values()) {
+      const s = r.s;
+      if (!s || !r.pos || s.pil || s.hid || s.dead || this.time - r.at > 3) continue;
+      const plat = this._plat(s.plat), cr = s.st.crouch || 0;
+      out.push({
+        kind: "crew", id: r.id,
+        pos: r.pos.add(r.up.scale(1.1 - 0.45 * cr)),
+        vel: plat ? plat.velocity() : _p(s.vel || [0, 0, 0]),
+        sneaking: !!cr && !s.st.slide && (s.mode === "deck" || s.mode === "ground"),
+      });
+    }
+    return out;
+  }
+
+  /** Where another player is: { position, heading, up } (or null). */
+  poseOf(id) {
+    const r = this.remotes.get(id);
+    if (!r || !r.pos) return null;
+    const U = r.up;
+    let h = r.look.sub(U.scale(r.look.dot(U)));
+    h = h.length() > 1e-4 ? h.normalize() : U.cross(new Point(0, 0, 1)).normalize();
+    return { position: r.pos, heading: h, up: U };
   }
 
   /** On foot, not the owner: ask the owner's game to switch hover / keep pace. */

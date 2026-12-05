@@ -71,6 +71,10 @@ class Heist {
     this.crates = [];
     this.interiors = [];        // ci → platform for the inside of that car
     this.scene = null;
+    // Multiplayer (multiplayer.js sets these): send(event) tells the others what
+    // happened here; poseOf(playerId) → { position, heading, up } of another player.
+    this.send = null;
+    this.poseOf = null;
 
     train.cars.forEach((car, ci) => {
       if (!car.hatches.length) return;
@@ -92,6 +96,84 @@ class Heist {
   }
 
   say(text) { this.messages.push({ text, t: 4 }); }
+  _emit(ev) { if (this.send) this.send(ev); }
+  _hatchId(h) {
+    for (let ci = 0; ci < this.train.cars.length; ci++) { const hi = this.train.cars[ci].hatches.indexOf(h); if (hi >= 0) return [ci, hi]; }
+    return null;
+  }
+  _platId(p) { return p.kind === "inside" ? `i${p.ci}` : p.kind === "car" ? `c${p.ci}` : p.kind === "ship" ? "s" : null; }
+  _plat(id) {
+    if (id === "s") return this.ship.platform;
+    const n = Number(String(id).slice(1));
+    return id[0] === "i" ? this.interiors[n] : this.carPlatforms[n];
+  }
+  _crateEvent(cr) {
+    const i = this.crates.indexOf(cr), ev = { k: "crate", i, s: cr.state };
+    if (cr.state === "placed") Object.assign(ev, { p: this._platId(cr.plat), x: cr.x, y: cr.y, z: cr.z });
+    this._emit(ev);
+  }
+
+  /** Something another player did (from multiplayer.js). name = who. */
+  applyEvent(from, name, ev) {
+    const c = this.crew;
+    if (ev.k === "hatch") {
+      const h = this.train.cars[ev.ci] && this.train.cars[ev.ci].hatches[ev.hi];
+      if (h && h.state === "closed") { h.state = "open"; this.say(`${name} opened a hatch`); }
+    } else if (ev.k === "charge") {
+      const car = this.train.cars[ev.ci], h = car && car.hatches[ev.hi];
+      if (h && !this.charges.some((ch) => ch.hatch === h)) {
+        const mesh = buildChargeMesh();
+        if (this.scene) this.scene.add(mesh);
+        this.charges.push({ car, hatch: h, t: Math.max(0.2, this.specs.chargeFuse - (ev.age || 0)), mesh });
+        this.say(`${name} planted a charge — get back!`);
+      }
+    } else if (ev.k === "crate") {
+      const cr = this.crates[ev.i];
+      if (!cr) return;
+      if (ev.s === "carried") {
+        if (c.carrying === cr) {
+          if (from > this.myId) return;        // both grabbed it: the lower id keeps it
+          c.carrying = null; this.say(`${name} grabbed that crate first`);
+        }
+        cr.state = "carried"; cr.by = from;
+      } else if (ev.s === "placed") {
+        cr.state = "placed"; cr.by = null; cr.plat = this._plat(ev.p) || cr.plat; cr.x = ev.x; cr.y = ev.y; cr.z = ev.z;
+      } else if (ev.s === "winch") {
+        cr.state = "winch"; cr.by = null; this.winch.crate = cr;
+        this.say(`${name} hooked a crate — reeling up ($${cr.value.toLocaleString()})`);
+      } else if (ev.s === "lost") {
+        cr.state = "lost"; cr.by = null; cr.mesh.visible = false;
+      }
+    }
+  }
+
+  /** Everything that's happened so far (the host sends it to players who join late). */
+  worldState() {
+    return {
+      hatches: this.train.cars.map((car) => car.hatches.map((h) => h.state)),
+      crates: this.crates.map((cr) => [cr.state, cr.plat ? this._platId(cr.plat) : null, cr.x, cr.y, cr.z, cr.by || (cr.state === "carried" ? this.myId : null)]),
+      loot: this.loot, stowed: this.stowed, alarm: this.alarm,
+    };
+  }
+  applyWorldState(w) {
+    w.hatches.forEach((list, ci) => list.forEach((st, hi) => {
+      const h = this.train.cars[ci].hatches[hi];
+      if (!h || h.state === st) return;
+      h.state = st;
+      if (st === "open") h.open = 1;
+      if (st === "blown") h.mesh.visible = false;
+    }));
+    w.crates.forEach(([st, p, x, y, z, by], i) => {
+      const cr = this.crates[i];
+      if (!cr || cr === this.crew.carrying) return;
+      cr.state = st; cr.by = st === "carried" ? by : null;
+      if (p) cr.plat = this._plat(p) || cr.plat;
+      cr.x = x; cr.y = y; cr.z = z;
+      cr.mesh.visible = st !== "stowed" && st !== "lost";
+    });
+    this.loot = w.loot; this.stowed = w.stowed;
+    if (w.alarm) { this.alarm = true; this.noise = 100; }
+  }
 
   // ------------------------------------------------------------ car insides
   _makeInterior(car, ci) {
@@ -160,6 +242,7 @@ class Heist {
       const cr = c.carrying;
       if (ctx.hook) {
         cr.state = "winch"; this.winch.crate = cr; c.carrying = null;
+        this._crateEvent(cr);
         this.say(`Crate hooked — reeling up ($${cr.value.toLocaleString()})`);
         return true;
       }
@@ -173,11 +256,13 @@ class Heist {
       cr.y = (p.deck(x, z) ?? c.foot) + 0.02; // measured while still "carried", so it doesn't sit on itself
       cr.state = "placed";
       c.carrying = null;
+      this._crateEvent(cr);
       return true;
     }
     if (ctx.crate) {
-      ctx.crate.state = "carried";
+      ctx.crate.state = "carried"; ctx.crate.by = null;
       c.carrying = ctx.crate;
+      this._crateEvent(ctx.crate);
       this.say(`Picked up a crate ($${ctx.crate.value.toLocaleString()})`);
       return true;
     }
@@ -186,6 +271,8 @@ class Heist {
 
   _openHatch(h, how) {
     h.state = "open";
+    const id = this._hatchId(h);
+    if (id) this._emit({ k: "hatch", ci: id[0], hi: id[1] });
     this.say(how === "hack" ? "Hatch hacked open — quietly." : "Hatch cut open.");
   }
 
@@ -209,7 +296,7 @@ class Heist {
     const away = c.position.add(c.up.scale(1)).sub(pos), d = away.length();
     if (d < this.specs.blastRadius && c.mode === "deck") {
       const push = away.scale(1 / Math.max(d, 0.3)).scale(10).add(new Point(0, 6, 0));
-      if (c.carrying) { c.carrying.state = "lost"; c.carrying.mesh.visible = false; c.carrying = null; }
+      if (c.carrying) { c.carrying.state = "lost"; c.carrying.mesh.visible = false; this._crateEvent(c.carrying); c.carrying = null; }
       c._leave(c.plat, push);
       this.say("You were too close to the blast!");
     }
@@ -283,6 +370,8 @@ class Heist {
         const mesh = buildChargeMesh();
         if (this.scene) this.scene.add(mesh);
         this.charges.push({ car: ctx.car, hatch: h, t: sp.chargeFuse, mesh });
+        const id = this._hatchId(h);
+        if (id) this._emit({ k: "charge", ci: id[0], hi: id[1] });
         this.say("Charge planted — 3 seconds, get back!");
       }
     } else this.action = null;
@@ -333,8 +422,11 @@ class Heist {
       if (cr.state === "placed") {
         setMeshFrame(cr.mesh, this.crateWorld(cr), cr.plat.forward, cr.plat.up);
       } else if (cr.state === "carried") {
-        const h = c.heading;
-        setMeshFrame(cr.mesh, c.position.add(c.up.scale(0.55)).add(h.scale(0.75)), h.cross(c.up).scale(-1), c.up);
+        // In your arms, or in another player's.
+        const pose = cr.by && this.poseOf ? this.poseOf(cr.by) : cr.by ? null : { position: c.position, heading: c.heading, up: c.up };
+        if (!pose) continue;
+        const h = pose.heading;
+        setMeshFrame(cr.mesh, pose.position.add(pose.up.scale(0.55)).add(h.scale(0.75)), h.cross(pose.up).scale(-1), pose.up);
       } else if (cr.state === "winch") {
         const end = this.hookEnd(), f = this.ship.headingForward;
         setMeshFrame(cr.mesh, end.sub(new Point(0, CRATE.height + 0.25, 0)), f, new Point(0, 1, 0));

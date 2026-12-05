@@ -303,7 +303,7 @@ function frame(now) {
     if (hold.fixed && !hold.settled && ship.velocity.length() < 0.6) { hold.fixed = ship.position.clone(); hold.settled = true; }
     ship.autopilot(dt, holdTarget(), collide);
   }
-  heist.winchDown = !piloting;
+  heist.winchDown = !piloting && !mp.remotePilot(); // the winch drops while nobody is flying
   const usedJump = heist.update(dt, piloting ? {} : {
     hack: k("Digit1"), cut: k("Digit2"), charge: chargePressed, jump: jumpPressed,
   });

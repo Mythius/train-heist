@@ -94,7 +94,13 @@ class Combat {
     // The ship's front guns (SHIP_GUNS in ship.js).
     this.gunHeat = 0; this.gunLocked = false; this._gunCool = 0; this._gunBarrel = 0;
     this.bolts = [];
+    // Multiplayer (multiplayer.js sets this): { authority() → bool (my game runs the
+    // enemies), remoteCrew() → [{ kind, pos, vel, sneaking }], shot(s), damage(kind, i, dmg, at) }.
+    this.net = null;
   }
+
+  /** Does my game run the enemies? (solo: yes; multiplayer: the room's host). */
+  get authority() { return !this.net || this.net.authority(); }
 
   addTo(scene) { this.scene = scene; this.arsenal.addTo(scene); }
 
@@ -142,8 +148,9 @@ class Combat {
     if (this.crewOnFoot) {
       const c = this.crew;
       const vel = c.mode === "deck" ? c.plat.velocity() : c.velocity;
-      out.push({ kind: "crew", pos: c.position.add(c.up.scale(1.1)), vel });
+      out.push({ kind: "crew", pos: c.position.add(c.up.scale(1.1 - 0.45 * (c.crouchAmt || 0))), vel, sneaking: c.sneaking });
     }
+    if (this.net) out.push(...this.net.remoteCrew()); // the other players
     if (!this.ship.destroyed) out.push({ kind: "ship", pos: this.ship.position, vel: this.ship.velocity });
     return out;
   }
@@ -152,7 +159,9 @@ class Combat {
     const dist = target.pos.sub(from).length();
     const lead = target.pos.add(target.vel.sub(shooterVel).scale(dist / sp.speed));
     const dir = spreadDir(lead.sub(from).normalize(), sp.spread);
-    this.shots.push({ pos: from, vel: dir.scale(sp.speed).add(shooterVel), life: sp.range / sp.speed + 0.5, crew: sp.crew, ship: sp.ship, color });
+    const shot = { pos: from, vel: dir.scale(sp.speed).add(shooterVel), life: sp.range / sp.speed + 0.5, crew: sp.crew, ship: sp.ship, color };
+    this.shots.push(shot);
+    if (this.net) this.net.shot(shot); // everyone sees (and can be hit by) it
   }
 
   // ------------------------------------------------------------------ damage
@@ -209,12 +218,12 @@ class Combat {
     }
     if (this.crew.dead && !this.downed && !this.failed) this.failed = "You fell to your death.";
 
-    if (this.active) {
+    if (this.active && this.authority) {
       this._updateSpawns(dt);
       this._updateTurrets(dt);
       this._updateGuards(dt);
       this._updateDrones(dt);
-    }
+    } else if (!this.authority) this._updatePuppets(dt); // the host's game runs them: show what it says
     this._updateShots(dt);
     this.arsenal.update(dt, firing);
     for (const s of this.sparks) s.t += dt;
@@ -270,13 +279,15 @@ class Combat {
   }
 
   _updateGuards(dt) {
-    const sp = this.specs.guard, c = this.crew;
+    const sp = this.specs.guard;
+    const crewTargets = this._targets().filter((t) => t.kind === "crew");
     for (const g of this.guards) {
       const m = g.m;
       if (g.dead) { m.update(dt, {}); continue; }
-      let target = null;
-      if (this.crewOnFoot) target = { kind: "crew", pos: c.position.add(c.up.scale(1.1 - 0.45 * (c.crouchAmt || 0))), vel: c.mode === "deck" ? c.plat.velocity() : c.velocity };
-      else if (!this.ship.destroyed && this.ship.position.sub(m.position).length() < 90) target = { kind: "ship", pos: this.ship.position, vel: this.ship.velocity };
+      // The nearest crew member on foot (you or another player), else the ship if it's close.
+      let target = null, bestD = Infinity;
+      for (const t of crewTargets) { const dd = t.pos.sub(m.position).length(); if (dd < bestD) { bestD = dd; target = t; } }
+      if (!target && !this.ship.destroyed && this.ship.position.sub(m.position).length() < 90) target = { kind: "ship", pos: this.ship.position, vel: this.ship.velocity };
       let forward = 0, strafe = 0;
       if (target) {
         const to = target.pos.sub(m.eye), dist = to.length();
@@ -285,7 +296,7 @@ class Combat {
         strafe = Math.sin(this.time * 0.8 + g.seed) * 0.5;
         g.cooldown -= dt;
         // Sneaking (crouched, not sliding): they only open up when you're close.
-        const range = target.kind === "crew" && c.sneaking ? sp.range * sp.sneakRange : sp.range;
+        const range = target.kind === "crew" && target.sneaking ? sp.range * sp.sneakRange : sp.range;
         if (g.cooldown <= 0 && dist < range && m.mode === "deck") {
           const muzzle = m.eye.sub(m.up.scale(0.3)).add(m.look.scale(0.6));
           this._fire(muzzle, m.plat.velocity(), target, { ...sp, spread: sp.spread + dist * 0.03 }, "#ff5a4a");
@@ -310,7 +321,9 @@ class Combat {
         continue;
       }
       // Chase the crew member if they're out, else the ship.
-      const target = targets.find((t) => t.kind === "crew") || targets[0];
+      let target = null, bestD = Infinity;
+      for (const t of targets) if (t.kind === "crew") { const dd = t.pos.sub(d.pos).length(); if (dd < bestD) { bestD = dd; target = t; } }
+      target = target || targets[0];
       if (!target) continue;
       d.orbit += dt * 0.5;
       const spot = target.pos.add(new Point(Math.cos(d.orbit) * 16, 7, Math.sin(d.orbit) * 16));
@@ -463,6 +476,12 @@ class Combat {
     if (!hit.g && !hit.d && !hit.tu && !hit.train) return; // rock
     this.raiseAlarm();
     dmg *= hit.mult || 1;
+    if (!this.authority && this.net) { // the host's game keeps the enemies' health: tell it
+      if (hit.g) this.net.damage("g", this.guards.indexOf(hit.g), dmg);
+      if (hit.d) this.net.damage("d", this.drones.indexOf(hit.d), dmg);
+      if (hit.tu) this.net.damage("t", this.turrets.indexOf(hit.tu), dmg);
+      return;
+    }
     if (hit.g && !hit.g.dead) {
       hit.g.health -= dmg;
       if (hit.g.health <= 0) { hit.g.dead = true; hit.g.m.dead = true; this.heist.say("Guard down."); }
@@ -475,6 +494,94 @@ class Combat {
       hit.tu.health -= dmg;
       if (hit.tu.health <= 0) { hit.tu.dead = true; scorch(hit.tu.t.mesh); this.heist.blasts.push({ pos: hit.at || this._turretPos(hit.tu), t: 0 }); this.heist.say("Turret destroyed!"); }
     }
+  }
+
+  // ------------------------------------------------------------ multiplayer
+  /** Host: where every enemy is (sent ~15x/s). */
+  snapshot() {
+    const r = (v) => Math.round(v * 1000) / 1000;
+    return {
+      a: this.active ? 1 : 0,
+      g: this.guards.map(({ m, dead }) => {
+        const plat = m.mode === "deck" && m.plat ? m.plat.ci : -1;
+        const P = plat >= 0 ? [r(m.x), r(m.foot), r(m.z)] : [r(m.position.x), r(m.position.y), r(m.position.z)];
+        return [plat, ...P, r(m.look.x), r(m.look.y), r(m.look.z), r(m.moveSpeed || 0), dead ? 1 : 0];
+      }),
+      d: this.drones.map((d) => [r(d.pos.x), r(d.pos.y), r(d.pos.z), r(d.vel.x), r(d.vel.y), r(d.vel.z), d.dead ? 1 : 0]),
+      t: this.turrets.map((tu) => [Math.round(tu.t.yaw * 10) / 10, tu.dead ? 1 : 0]),
+    };
+  }
+
+  /** Not the host: take the host's snapshot (age = how old it is, seconds). */
+  applySnapshot(s, age = 0) {
+    if (s.a && !this.active) this._wake();
+    while (this.guards.length < s.g.length) this._spawnGuard();
+    while (this.drones.length < s.d.length) this._spawnDrone();
+    s.g.forEach((v, i) => {
+      const g = this.guards[i];
+      g.net = { plat: v[0] >= 0 ? this.carPlatforms[v[0]] : null, p: new Point(v[1], v[2], v[3]), look: new Point(v[4], v[5], v[6]), speed: v[7] };
+      if (v[8] && !g.dead) { g.dead = true; g.m.dead = true; this.heist.say("Guard down."); }
+    });
+    s.d.forEach((v, i) => {
+      const d = this.drones[i];
+      if (v[6]) { if (!d.dead) { d.dead = true; scorch(d.mesh); this.heist.say("Drone down."); } return; }
+      d.vel = new Point(v[3], v[4], v[5]);
+      d.net = new Point(v[0], v[1], v[2]).add(d.vel.scale(age));
+    });
+    s.t.forEach((v, i) => {
+      const tu = this.turrets[i];
+      if (!tu) return;
+      tu.netYaw = v[0];
+      if (v[1] && !tu.dead) { tu.dead = true; scorch(tu.t.mesh); this.heist.blasts.push({ pos: this._turretPos(tu), t: 0 }); this.heist.say("Turret destroyed!"); }
+    });
+  }
+
+  /** Not the host: move the enemies to where the host says (smoothly), no AI. */
+  _updatePuppets(dt) {
+    const k = 1 - Math.exp(-12 * dt);
+    for (const g of this.guards) {
+      const m = g.m, n = g.net;
+      if (g.dead || !n) { m.update(dt, {}); continue; }
+      if (n.plat) {
+        if (m.plat !== n.plat || m.mode !== "deck") { m.mode = "deck"; m.plat = n.plat; m.x = n.p.x; m.foot = n.p.y; m.z = n.p.z; }
+        m.x += (n.p.x - m.x) * k; m.foot += (n.p.y - m.foot) * k; m.z += (n.p.z - m.z) * k;
+        m.up = m.up.add(n.plat.up.sub(m.up).scale(k)).normalize();
+        m.position = frameWorld(n.plat, m.x, m.foot, m.z);
+      } else { m.mode = "air"; m.plat = null; m.position = m.position.lerp(n.p, k); }
+      m.look = m.look.add(n.look.sub(m.look).scale(k)).normalize();
+      m.moveSpeed = n.speed;
+      m._syncMesh(dt);
+    }
+    for (const d of this.drones) {
+      if (d.dead) {
+        d.deadTime += dt;
+        d.vel = d.vel.add(new Point(0, -9.8 * dt, 0));
+        d.pos = d.pos.add(d.vel.scale(dt));
+        setMeshFrame(d.mesh, d.pos, new Point(1, 0, 0), new Point(Math.sin(d.deadTime * 5), 1, 0).normalize());
+        if (d.deadTime > 4) d.mesh.visible = false;
+        continue;
+      }
+      if (d.net) {
+        d.net = d.net.add(d.vel.scale(dt));
+        d.pos = d.pos.add(d.vel.scale(dt));
+        d.pos = d.pos.sub(d.net).length() > 20 ? d.net : d.pos.lerp(d.net, k);
+      }
+      const fl = new Point(d.vel.x, 0, d.vel.z);
+      setMeshFrame(d.mesh, d.pos, fl.length() > 0.5 ? fl.normalize() : new Point(1, 0, 0), new Point(0, 1, 0));
+    }
+    for (const tu of this.turrets) {
+      if (tu.dead || tu.netYaw == null) continue;
+      const err = ((((tu.netYaw - tu.t.yaw) % 360) + 540) % 360) - 180;
+      tu.t.yaw += err * k;
+    }
+  }
+
+  /** Host: another player hit enemy `kind` number `i`. */
+  remoteDamage(kind, i, dmg) {
+    const list = kind === "g" ? this.guards : kind === "d" ? this.drones : this.turrets;
+    const e = list[i];
+    if (!e) return;
+    this.applyHit(kind === "g" ? { g: e, mult: 1 } : kind === "d" ? { d: e, at: e.pos } : { tu: e }, dmg, { noSpark: true });
   }
 
   // ------------------------------------------------------------------ draw
