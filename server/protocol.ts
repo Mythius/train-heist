@@ -28,6 +28,7 @@ export type ClientMessage =
   | { type: "start_game" } // host only
   | { type: "game_action"; action: unknown } // forwarded to the game handler
   | { type: "chat"; text: string }
+  | { type: "relay"; data: unknown } // real-time game sync: passed on to everyone else in the room
   | { type: "ping" };
 
 // ---- Server -> Client ----
@@ -38,5 +39,6 @@ export type ServerMessage =
   | { type: "game_started" }
   | { type: "game_state"; state: unknown }
   | { type: "chat"; from: string; name: string; text: string }
+  | { type: "relay"; from: string; data: unknown }
   | { type: "error"; code: string; message: string }
   | { type: "pong" };

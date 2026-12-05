@@ -7,10 +7,39 @@
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #a9b8c6; }
     canvas { display: block; }
+    #mp { position: fixed; left: 16px; top: 16px; z-index: 5; width: 270px; padding: 12px 14px;
+          background: rgba(5,20,28,0.82); border: 1px solid rgba(95,232,255,0.6); color: #cfeff7;
+          font: 13px/1.45 monospace; }
+    #mp h3 { margin: 0 0 8px; font-size: 13px; color: #5fe8ff; letter-spacing: 1px; }
+    #mp input { width: 100%; box-sizing: border-box; margin: 2px 0 8px; padding: 5px 7px; font: 13px monospace;
+                background: #0b2630; color: #e8f6ff; border: 1px solid #2f6a78; }
+    #mp button { padding: 5px 10px; margin: 0 6px 6px 0; font: bold 12px monospace; cursor: pointer;
+                 background: #5fe8ff; color: #05141c; border: 0; }
+    #mp button.alt { background: #24434d; color: #cfeff7; }
+    #mp .row { display: flex; gap: 6px; align-items: center; }
+    #mp .row input { margin: 0; }
+    #mp .code { font-size: 22px; color: #ffd27a; letter-spacing: 4px; }
+    #mp .small { color: #8fb7c2; font-size: 12px; }
+    #mp.playing { display: none; }
   </style>
 </head>
 <body>
   <canvas id="view"></canvas>
+  <div id="mp">
+    <h3>MULTIPLAYER</h3>
+    <div id="mpOut">
+      Your name<input id="mpName" maxlength="24" placeholder="name">
+      <button id="mpCreate">Create room</button>
+      <div class="row"><input id="mpCode" maxlength="4" placeholder="CODE"><button id="mpJoin" class="alt">Join</button></div>
+    </div>
+    <div id="mpIn" style="display:none">
+      Room <span id="mpRoom" class="code"></span>
+      <div id="mpPlayers" class="small"></div>
+      <button id="mpCopy" class="alt">Copy invite link</button><button id="mpLeave" class="alt">Leave</button>
+    </div>
+    <div id="mpStatus" class="small"></div>
+    <div class="small">Click the game to play. Esc to come back here.</div>
+  </div>
   <script src="3d.js"></script>
   <script src="train.js"></script>
   <script src="ship.js"></script>
@@ -20,6 +49,8 @@
   <script src="crew.js"></script>
   <script src="heist.js"></script>
   <script src="combat.js"></script>
+  <script src="net.js"></script>
+  <script src="multiplayer.js"></script>
   <script src="test-world.js"></script>
   <script src="heist-test.js"></script>
 </body>

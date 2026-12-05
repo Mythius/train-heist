@@ -4,7 +4,7 @@ import { cleanName, GameError, Lobby, MIN_PLAYERS_TO_START, type Player } from "
 
 const PUBLIC_DIR = join(import.meta.dir, "..", "public");
 const MAX_MESSAGE_BYTES = 16 * 1024;
-const MSGS_PER_SECOND = 20;
+const MSGS_PER_SECOND = 60; // real-time play sends ~15-20 state updates a second, plus events
 
 interface SocketData {
   player: Player | null;
@@ -121,6 +121,14 @@ export function startServer(port = Number(process.env.PORT) || 3000) {
         if (!room?.game) throw new GameError("no_game", "No game in progress.");
         room.game.onAction(p.id, msg.action);
         return;
+      case "relay": {
+        // Real-time play (each player simulates their own crew member and sends its state):
+        // pass it on to the others in the room, tagged with who it's from.
+        if (!room) throw new GameError("not_in_room", "Join a room first.");
+        const out = JSON.stringify({ type: "relay", from: p.id, data: msg.data });
+        for (const other of room.players) if (other !== p) other.socket?.send(out);
+        return;
+      }
       case "chat": {
         if (!room) throw new GameError("not_in_room", "Join a room first.");
         const text = String(msg.text ?? "").slice(0, 500);

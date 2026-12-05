@@ -175,6 +175,7 @@ class Combat {
 
   hurtShip(dmg) {
     if (this.ship.destroyed) return;
+    if (this.shipDamageAllowed && !this.shipDamageAllowed()) return; // multiplayer: the ship's owner's game decides
     this.shipHealth -= dmg;
     if (this.piloting) this.flash = Math.min(0.5, this.flash + 0.12);
     if (this.shipHealth <= 0) {

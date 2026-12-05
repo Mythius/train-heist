@@ -88,9 +88,16 @@ function goToHill() {
   heist.say("Top of the ski hill. Skis on (K). Shift: boosters, C: tuck, S: brake");
 }
 
+/** On foot: switch the autopilot between hovering in place and keeping pace with the train. */
+function toggleHold() {
+  if (!hold) return;
+  if (hold.fixed) { hold = makeHold(); heist.say(hold.fixed ? "Train too far - still hovering" : "Autopilot: keeping pace with the train"); }
+  else { hold = makeHold(true); heist.say("Autopilot: hovering in place"); }
+}
+
 function leaveControls(hover = false) {
   piloting = false;
-  hold = makeHold(hover);
+  hold = mp.ownsShip ? makeHold(hover) : null;
   ship.rampTarget = 1;
   pilotView = ship.view;
   ship.setView("chase");      // show the hull: we're inside it now
@@ -98,6 +105,10 @@ function leaveControls(hover = false) {
   crew.placeOn(ship.platform, 3.8, 0, ship.frame.forward.scale(-1)); // standing up, facing the ramp
 }
 function takeControls() {
+  const other = mp.remotePilot();
+  if (other) { heist.say(`${other} is flying the ship`); return; }
+  if (!mp.ownsShip) { hold = makeHold(); } // the ship becomes ours: keep doing what it was doing until we fly
+  mp.claimShip();
   piloting = true;
   hold = null;
   ship.rampTarget = 0;
@@ -105,6 +116,51 @@ function takeControls() {
   crew.hidden = true;
 }
 const nearCockpit = () => crew.mode === "deck" && crew.plat === ship.platform && crew.x > 2.5;
+
+// ---- multiplayer (net.js + multiplayer.js): the panel top-left, ?room=CODE joins ----
+const net = new Net();
+const mp = new Multiplayer(net, { scene, train, ship, crew, combat, heist, carPlatforms }, {
+  piloting: () => piloting,
+  leaveControls: () => { if (piloting) leaveControls(); },
+  toggleHold: () => toggleHold(),
+});
+// Only the ship's owner's game damages it (everyone's own enemies shoot at it).
+combat.shipDamageAllowed = () => mp.ownsShip;
+(function setupLobby() {
+  const $ = (id) => document.getElementById(id);
+  const panel = $("mp"), nameIn = $("mpName"), codeIn = $("mpCode");
+  nameIn.value = localStorage.getItem("playerName") || "";
+  const myName = () => {
+    const n = nameIn.value.trim() || `Raider${Math.floor(Math.random() * 900 + 100)}`;
+    nameIn.value = n; localStorage.setItem("playerName", n);
+    return n;
+  };
+  const ensure = () => (net.connected ? Promise.resolve() : net.connect(myName()));
+  net.onStatus = (t) => { $("mpStatus").textContent = t; };
+  const mpOnRoom = net.onRoom; // multiplayer.js listens too
+  net.onRoom = (room) => {
+    mpOnRoom(room);
+    $("mpOut").style.display = room ? "none" : "";
+    $("mpIn").style.display = room ? "" : "none";
+    if (!room) { history.replaceState(null, "", location.pathname); return; }
+    $("mpRoom").textContent = room.code;
+    $("mpPlayers").innerHTML = room.players.map((p) =>
+      `${p.id === net.id ? "&gt; " : "&nbsp; "}${p.name.replace(/[<>&]/g, "")}${p.isHost ? " (host)" : ""}${p.connected ? "" : " (away)"}`).join("<br>");
+    const u = new URL(location.href); u.searchParams.set("room", room.code); history.replaceState(null, "", u);
+    $("mpStatus").textContent = room.players.length < 2 ? "Send the invite link to a friend." : "";
+  };
+  $("mpCreate").onclick = () => ensure().then(() => net.create());
+  $("mpJoin").onclick = () => { if (codeIn.value.trim().length === 4) ensure().then(() => net.join(codeIn.value)); };
+  codeIn.onkeydown = (e) => { if (e.key === "Enter") $("mpJoin").onclick(); };
+  $("mpLeave").onclick = () => net.leave();
+  $("mpCopy").onclick = () => { navigator.clipboard && navigator.clipboard.writeText(location.href); $("mpStatus").textContent = "Invite link copied."; };
+  // Hide the panel while playing (mouse grabbed), show it again on Esc.
+  document.addEventListener("pointerlockchange", () => panel.classList.toggle("playing", document.pointerLockElement === canvas));
+  // Invite link (?room=CODE), or coming back after F1 / a reload: join straight away.
+  const code = params.get("room");
+  if (code) { codeIn.value = code; ensure().then(() => net.join(code)); }
+  else if (sessionStorage.getItem("netToken")) ensure(); // the server puts us back in our room
+})();
 
 // ?onfoot: start in the cabin, the ship already holding beside the cargo car.
 if (params.has("onfoot")) {
@@ -130,6 +186,7 @@ function enterGame() {
   canvas.requestPointerLock();
 }
 addEventListener("keydown", (e) => {
+  if (e.target && e.target.tagName === "INPUT") return; // typing in the multiplayer panel
   if (e.code === "F1") { e.preventDefault(); location.reload(); return; } // restart the heist
   if (e.code === "F2") { e.preventDefault(); goToHill(); return; }       // test: top of the ski hill
   if (e.code === "Escape") {
@@ -144,8 +201,8 @@ addEventListener("keydown", (e) => {
   // between hovering in place and keeping pace beside the train.
   if (e.code === "KeyH" && !e.repeat && !ship.destroyed) {
     if (piloting) { leaveControls(true); heist.say("Hovering - the ship holds still. Walk out the back and jump"); }
-    else if (hold && hold.fixed) { hold = makeHold(); heist.say(hold.fixed ? "Train too far - still hovering" : "Autopilot: keeping pace with the train"); }
-    else if (hold) { hold = makeHold(true); heist.say("Autopilot: hovering in place"); }
+    else if (!mp.ownsShip) { mp.requestHold(); heist.say("Asked the ship to switch: hover / keep pace"); }
+    else toggleHold();
   }
   if (e.code === "KeyE" && !e.repeat) {
     if (piloting) leaveControls();
@@ -214,7 +271,9 @@ function frame(now) {
   const k = (c) => (keys[c] ? 1 : 0);
 
   train.update(dt);
-  if (ship.destroyed) {
+  if (!mp.ownsShip) {
+    mp.followShip(dt);   // someone else's game flies the ship
+  } else if (ship.destroyed) {
     // Shot down: falls out of the sky, tumbling.
     ship.velocity = ship.velocity.add(new Point(0, -9.8 * dt, 0));
     ship.position = ship.position.add(ship.velocity.scale(dt));
@@ -240,6 +299,7 @@ function frame(now) {
     ship.cameraView(camera);
   } else {
     // Hovering: once the ship has braked to a stop, that's the spot it holds (no creeping back).
+    if (!hold) hold = makeHold();
     if (hold.fixed && !hold.settled && ship.velocity.length() < 0.6) { hold.fixed = ship.position.clone(); hold.settled = true; }
     ship.autopilot(dt, holdTarget(), collide);
   }
@@ -265,6 +325,7 @@ function frame(now) {
     shipFiring: firing && piloting && !combat.failed,
     shipAim: piloting ? { o: camera.position.clone(), d: camera.forward } : null,
   });
+  mp.update(dt);
   mouseTurn = 0;
   jumpPressed = false;
   chargePressed = false;
@@ -275,6 +336,7 @@ function frame(now) {
   drawBoost();
   heist.draw(scene);
   combat.draw(scene);
+  mp.draw(scene);
   scene.drawFrom(camera);
   drawHud();
   requestAnimationFrame(frame);
@@ -376,7 +438,9 @@ function drawHud() {
   const ctx = scene.ctx, W = canvas.width, H = canvas.height;
   helmet.drawOverlay(ctx, W, H);
   if (helmet.active && helmet.lens.id === "virtual") drawVirtual(ctx, W, H);
+  mp.drawTags(ctx, camera, W, H);
   const lines = [];
+  if (net.room) lines.push(`ROOM ${net.room.code}   crew: ${net.room.players.map((p) => p.name + (p.connected ? "" : " (away)")).join(", ")}   (Esc: invite / leave)`);
   const near = nearestCar(piloting ? ship.position : crew.position);
   const nearCar = train.cars[near.ci];
 
@@ -395,8 +459,9 @@ function drawHud() {
     const stance = crew.skis && crew.mode === "ground" ? `  SKIING ${(crew.moveSpeed * 3.6).toFixed(0)} km/h${crew.skiBoosting ? "  BOOST" : ""}${crew.crouching ? "  TUCK" : ""}` : crew.slide ? "  SLIDING" : crew.sneaking ? "  SNEAKING (guards spot you closer)" : "";
     const where = crew.dead ? "dead" : crew.mode === "deck" ? (crew.plat.kind === "inside" ? crew.plat.name : `on the ${crew.plat.name}`)
       : crew.mode === "zip" ? "on the grapple line" : crew.mode === "air" ? "in the air" : "on the rock";
-    const ap = hold.fixed ? "hovering here (H: keep pace with the train)" : `holding beside the ${train.cars[hold.ci].type} car (H: hover here)`;
-    const err = holdTarget().position.sub(ship.position).length();
+    const owner = mp.active && !mp.ownsShip ? net.nameOf(mp.shipOwner) : null;
+    const ap = owner ? `${owner}'s game flies the ship (H: hover / keep pace)` : !hold ? "-" : hold.fixed ? "hovering here (H: keep pace with the train)" : `holding beside the ${train.cars[hold.ci].type} car (H: hover here)`;
+    const err = hold && !owner ? holdTarget().position.sub(ship.position).length() : 0;
     lines.push(
       `ON FOOT  ${where}${stance}`,
       `Autopilot: ${ap} (${err.toFixed(1)} m off)   ramp ${ship.rampOpen >= 1 ? "open" : ship.rampOpen <= 0 ? "shut" : "moving"}`,
