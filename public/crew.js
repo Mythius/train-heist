@@ -30,6 +30,7 @@ const CREW_SPECS = {
   slideSteer: 1.5,    //   how much you can turn mid-slide (per second)
   // Skis (on rock / snow, not on the train): gravity pulls you down the hill, so the
   // longer and steeper it is, the faster you go — until the air holds you back.
+  skiDeadlyFall: 40,  // on skis, landings only kill above this (m/s straight into the snow)
   skiFriction: 0.03,  // snow friction (fraction of gravity)
   skiDrag: 0.0032,    // air drag (× speed²) — top speed ≈ 120 km/h on the steepest part
   tuckDrag: 0.0017,   //   …crouched in a tuck (C): faster
@@ -497,7 +498,7 @@ class CrewMember {
             impact = -this.velocity.dot(n);
           }
           this.lastLanding = impact;
-          if (impact > sp.deadlyFall) this.dead = true;
+          if (impact > (this.skis ? sp.skiDeadlyFall : sp.deadlyFall)) this.dead = true;
         }
         this.mode = "ground";
         if (this.skis) { // keep gliding along the snow
@@ -534,8 +535,11 @@ class CrewMember {
       const from = new Point(p.x + dx, p.y + 3, p.z + dz), hit = this.solid(from, down, 8);
       return hit == null ? null : from.y - hit;
     };
-    const xa = hAt(e, 0), xb = hAt(-e, 0), za = hAt(0, e), zb = hAt(0, -e);
-    return { x: xa != null && xb != null ? (xa - xb) / (2 * e) : 0, z: za != null && zb != null ? (za - zb) / (2 * e) : 0 };
+    // Samples that fall off an edge (a big drop) don't count: use the other side only.
+    const h0 = hAt(0, 0), near = (h) => (h != null && h0 != null && Math.abs(h - h0) < 2 * e ? h : null);
+    const xa = near(hAt(e, 0)), xb = near(hAt(-e, 0)), za = near(hAt(0, e)), zb = near(hAt(0, -e));
+    const d = (a, b) => (a != null && b != null ? (a - b) / (2 * e) : a != null ? (a - h0) / e : b != null ? (h0 - b) / e : 0);
+    return { x: d(xa, xb), z: d(za, zb) };
   }
 
   /** On skis on the ground. dir = which way the skis point (flat). */
@@ -731,6 +735,7 @@ class CrewMember {
       crouch: this.crouching ? 1 : 0,
       slide: !!this.slide,
       skis: !!this.skis,
+      fpSkis: this.view === "first" && !this.hidden && !!this.skis && !this.dead, // first person: show just the skis
       skiing: !!this.skis && this.mode === "ground",
       dead: this.dead,
       weapon: this.weaponState,           // set by the Arsenal (weapons.js); guards just carry a rifle

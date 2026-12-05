@@ -52,10 +52,17 @@ function nearestCar(pos) {
   return { ci: best, d: bestD };
 }
 
-/** Autopilot: hold this spot relative to the nearest car, or hover if the train is far. */
-function makeHold() {
+/**
+ * Autopilot: hold this spot relative to the nearest car, or hover if the train is
+ * far. hover = true: stay put in the air (the spot where the ship can stop).
+ */
+function makeHold(hover = false) {
   const { ci, d } = nearestCar(ship.position);
-  if (d > 250) return { fixed: ship.position, yaw: ship.yaw };
+  if (hover || d > 250) {
+    const v = new Point(ship.velocity.x, 0, ship.velocity.z), sp = v.length();
+    const stop = sp > 0.5 ? v.scale(sp / (2 * ship.specs.accel)) : new Point(0, 0, 0); // braking distance
+    return { fixed: ship.position.add(stop), yaw: ship.yaw };
+  }
   const car = train.cars[ci], Ff = flat(car.forward), Rf = Ff.cross(new Point(0, 1, 0));
   const rel = ship.position.sub(car.position);
   return { ci, along: rel.dot(Ff), side: rel.dot(Rf), height: rel.y, yawOff: ship.yaw - yawOf(Ff) };
@@ -81,9 +88,9 @@ function goToHill() {
   heist.say("Top of the ski hill. Skis on (K). Shift: boosters, C: tuck, S: brake");
 }
 
-function leaveControls() {
+function leaveControls(hover = false) {
   piloting = false;
-  hold = makeHold();
+  hold = makeHold(hover);
   ship.rampTarget = 1;
   pilotView = ship.view;
   ship.setView("chase");      // show the hull: we're inside it now
@@ -132,6 +139,14 @@ addEventListener("keydown", (e) => {
   if (!keys[e.code] && e.code === "Space") jumpPressed = true;
   keys[e.code] = true;
   if (e.code === "Space") e.preventDefault();
+  // H: hover. Flying: leave the controls with the ship hovering where it is (it
+  // stops dead, so you can jump out the back). On foot: switch the autopilot
+  // between hovering in place and keeping pace beside the train.
+  if (e.code === "KeyH" && !e.repeat && !ship.destroyed) {
+    if (piloting) { leaveControls(true); heist.say("Hovering - the ship holds still. Walk out the back and jump"); }
+    else if (hold && hold.fixed) { hold = makeHold(); heist.say(hold.fixed ? "Train too far - still hovering" : "Autopilot: keeping pace with the train"); }
+    else if (hold) { hold = makeHold(true); heist.say("Autopilot: hovering in place"); }
+  }
   if (e.code === "KeyE" && !e.repeat) {
     if (piloting) leaveControls();
     else if (!heist.interact() && nearCockpit() && !crew.carrying) takeControls();
@@ -224,6 +239,8 @@ function frame(now) {
     }
     ship.cameraView(camera);
   } else {
+    // Hovering: once the ship has braked to a stop, that's the spot it holds (no creeping back).
+    if (hold.fixed && !hold.settled && ship.velocity.length() < 0.6) { hold.fixed = ship.position.clone(); hold.settled = true; }
     ship.autopilot(dt, holdTarget(), collide);
   }
   heist.winchDown = !piloting;
@@ -243,7 +260,11 @@ function frame(now) {
   }
   // After the crew moves, so held weapons sit in your hands this frame.
   combat.piloting = piloting;
-  combat.update(dt, { firing: firing && !piloting && !combat.failed });
+  combat.update(dt, {
+    firing: firing && !piloting && !combat.failed,
+    shipFiring: firing && piloting && !combat.failed,
+    shipAim: piloting ? { o: camera.position.clone(), d: camera.forward } : null,
+  });
   mouseTurn = 0;
   jumpPressed = false;
   chargePressed = false;
@@ -365,7 +386,8 @@ function drawHud() {
       `PILOT   speed ${(ship.velocity.length() * 3.6).toFixed(0)} km/h   train ${(train.speed * 3.6).toFixed(0)} km/h`,
       `Train ${near.d.toFixed(0)} m away   closing ${(closing * 3.6).toFixed(0)} km/h`,
       `Mouse turn/look  Hold right-click: look around  Wheel zoom  W/S fwd/back  A/D slide  Space/Shift up/down  Q boost`,
-      `E  leave the controls (autopilot holds this spot, ramp opens)`,
+      `Left-click  front guns  (heat ${combat.gunHeat.toFixed(0)}%${combat.gunLocked ? " OVERHEATED" : ""})`,
+      `E  leave the controls (autopilot keeps pace with the train, ramp opens)    H  hover here (ship stops dead, ramp opens)`,
       `V view  B cloth  L lens  F1 restart  F2 ski hill  Esc leave fullscreen`,
     );
     if (crew.skis) lines.push(`Skis: mouse or A/D steer  W push  S brake  C tuck (faster)  Shift boosters  Space jump`);
@@ -373,7 +395,7 @@ function drawHud() {
     const stance = crew.skis && crew.mode === "ground" ? `  SKIING ${(crew.moveSpeed * 3.6).toFixed(0)} km/h${crew.skiBoosting ? "  BOOST" : ""}${crew.crouching ? "  TUCK" : ""}` : crew.slide ? "  SLIDING" : crew.sneaking ? "  SNEAKING (guards spot you closer)" : "";
     const where = crew.dead ? "dead" : crew.mode === "deck" ? (crew.plat.kind === "inside" ? crew.plat.name : `on the ${crew.plat.name}`)
       : crew.mode === "zip" ? "on the grapple line" : crew.mode === "air" ? "in the air" : "on the rock";
-    const ap = hold.fixed ? "hovering here" : `holding beside the ${train.cars[hold.ci].type} car`;
+    const ap = hold.fixed ? "hovering here (H: keep pace with the train)" : `holding beside the ${train.cars[hold.ci].type} car (H: hover here)`;
     const err = holdTarget().position.sub(ship.position).length();
     lines.push(
       `ON FOOT  ${where}${stance}`,
@@ -488,6 +510,8 @@ function drawHud() {
   const ars = combat.arsenal, at = ars.ammoText();
   bar(20, H - 62, `Power ${combat.power.toFixed(0)}   ${ars.spec.name} ${at}${at.startsWith("0/") && ars.spec.reloadTime ? "  R to reload" : ""}`, combat.power / S.power, "#5fe8ff");
   bar(20, H - 20, `Ship hull ${combat.shipHealth.toFixed(0)}`, combat.shipHealth / S.shipHealth, combat.shipHealth < S.shipHealth * 0.3 ? "#ff4a3a" : "#9aa3ab");
+  if (piloting) bar(270, H - 20, combat.gunLocked ? "Guns OVERHEATED" : `Guns heat ${combat.gunHeat.toFixed(0)}%`, combat.gunHeat / 100,
+    combat.gunLocked ? "#ff4a3a" : combat.gunHeat > 70 ? "#ffb43a" : "#ffd27a");
   if (combat.active) {
     ctx.fillStyle = "rgba(10,14,20,0.55)"; ctx.fillRect(W - 250, 64, 240, 26);
     ctx.fillStyle = "#ffb4a8"; ctx.font = "13px monospace";

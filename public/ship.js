@@ -64,6 +64,26 @@ const RAMP = {
 };
 const CABIN_FLOOR = -1.4, CABIN_FRONT = 4.6; // you can walk up to the cockpit's back
 
+/**
+ * Front guns: twin chin autocannons under the nose + a gun pod on each sponson.
+ * They fire forward (left mouse while flying), converging on the crosshair
+ * (within `cone` degrees of the nose). Firing builds heat; at 100% they lock
+ * until they've cooled to `unlock`.
+ */
+const SHIP_GUNS = {
+  rate: 14,           // shots per second (the four barrels take turns)
+  damage: 20,
+  speed: 650,         // m/s (plus the ship's own speed)
+  range: 650,
+  spread: 0.35,       // degrees
+  cone: 14,           // how far off the nose they can swing to meet the crosshair
+  heatPerShot: 3.2,   // % per shot…
+  cool: 22,           // …and % cooled per second
+  unlock: 35,         // overheated: locked until this cool
+  // Muzzles (ship-local): chin left/right, sponson left/right.
+  muzzles: [[9.8, -1.36, -0.42], [9.8, -1.36, 0.42], [6.7, -0.95, -1.7], [6.7, -0.95, 1.7]],
+};
+
 /** A panel lifted slightly off one face of a loft between two sections (always outward). */
 function sectionPanel(b, secA, xA, secB, xB, i, u0, u1, t0, t1, style) {
   const n = secA.length, j = (i + 1) % n;
@@ -112,6 +132,29 @@ function buildShipBody() {
   b.box(-9.0, -7.6, 1.35, 1.5, -2.95, 2.95, SC.hull);
   b.boxPair(-9.1, -7.5, 0.9, 3.5, 2.78, 2.95, SC.hull);
   b.boxPair(-9.12, -8.85, 3.1, 3.4, 2.78, 2.96, SC.nav);
+
+  // Front guns. Chin turret: armoured housing under the nose, twin long barrels
+  // with cooling jackets and muzzle brakes, ammo feed, glowing heat vents.
+  b.box(5.3, 6.9, -1.62, -1.15, -0.72, 0.72, SC.trim);                      // housing
+  b.box(5.5, 6.7, -1.68, -1.62, -0.6, 0.6, SC.dark);                        // belly plate
+  b.boxPair(5.6, 6.5, -1.5, -1.3, 0.72, 0.76, SC.glow);                     // heat vents
+  for (const z of [-0.42, 0.42]) {
+    b.cylX(6.9, 7.9, -1.36, z, 0.15, 8, SC.dark);                           // cooling jacket
+    for (const x of [7.05, 7.35, 7.65]) b.cylX(x, x + 0.1, -1.36, z, 0.17, 8, SC.trim); // jacket rings
+    b.cylX(7.9, 9.5, -1.36, z, 0.075, 8, SC.dark);                          // barrel
+    b.cylX(9.5, 9.8, -1.36, z, 0.11, 8, SC.trim);                           // muzzle brake
+    b.cylX(9.8, 9.82, -1.36, z, 0.05, 8, SC.nav);                           // hot bore
+  }
+  b.box(6.0, 6.9, -1.22, -1.15, -0.3, 0.3, SC.dark);                        // ammo feed
+  // Sponson gun pods: long pods on the front of the side pods, with a barrel each.
+  for (const s of [-1, 1]) {
+    const z = s * 1.7;
+    b.cylX(2.4, 5.4, -0.95, z, 0.15, 8, SC.trim);                           // pod
+    b.cylX(5.4, 5.6, -0.95, z, 0.13, 8, SC.dark);                           // nose ring
+    b.cylX(5.6, 6.6, -0.95, z, 0.06, 8, SC.dark);                           // barrel
+    b.cylX(6.6, 6.7, -0.95, z, 0.085, 8, SC.trim);                          // muzzle
+    b.box(3.2, 4.8, -0.8, -0.77, z - 0.05, z + 0.05, SC.glow);              // power line
+  }
 
   // Inside: floor plate, fold-down benches along both walls, ceiling light strip.
   b.box(X.cabinEnd, CABIN_FRONT, CABIN_FLOOR, CABIN_FLOOR + 0.03, -1.2, 1.2, SC.trim);

@@ -267,10 +267,10 @@ function buildSuitBoot(c) {
 function buildSuitSki(c) {
   const b = new CarBuilder(c.dark);
   const y0 = -0.145, y1 = -0.12;
-  b.box(-0.75, 0.7, y0, y1, -0.05, 0.05, c.dark);                                   // ski
-  b.loft([[y0, -0.05], [y0, 0.05], [y1, 0.05], [y1, -0.05]], 0.7,                  // upturned tip
-         [[y0 + 0.07, -0.04], [y0 + 0.07, 0.04], [y1 + 0.07, 0.04], [y1 + 0.07, -0.04]], 0.86, c.dark);
-  b.box(-0.6, 0.55, y1, y1 + 0.004, -0.012, 0.012, c.glow);                         // glow stripe
+  b.box(-0.8, 1.05, y0, y1, -0.055, 0.055, c.dark);                                 // ski (long: you see the tips in first person)
+  b.loft([[y0, -0.055], [y0, 0.055], [y1, 0.055], [y1, -0.055]], 1.05,             // upturned tip
+         [[y0 + 0.09, -0.04], [y0 + 0.09, 0.04], [y1 + 0.09, 0.04], [y1 + 0.09, -0.04]], 1.25, c.dark);
+  b.box(-0.65, 0.95, y1, y1 + 0.004, -0.014, 0.014, c.glow);                        // glow stripe
   b.box(-0.13, 0.22, y1, y1 + 0.03, -0.06, 0.06, c.steel);                          // binding
   return b.mesh.fixOverlaps();
 }
@@ -582,8 +582,9 @@ class SuitRig {
     this.scarfWrap.visible = vis && this.cloth.style === "scarf";
     const boost = Math.max(0, Math.min(1, st.boost || 0));
     for (const fl of this.flame) fl.visible = vis && boost > 0.02;
-    for (const sk of this.ski) sk.visible = vis && !!st.skis;
-    if (!vis && this.ang) { this._lastPos = pos; return; } // hidden: skip the work
+    const skisOnly = !vis && !!st.fpSkis; // first person: you can look down at your skis
+    for (const sk of this.ski) sk.visible = (vis || skisOnly) && !!st.skis;
+    if (!vis && !skisOnly && this.ang) { this._lastPos = pos; return; } // hidden: skip the work
 
     // Ease joints toward the pose.
     const T = this._targets(dt, st);

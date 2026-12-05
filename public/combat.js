@@ -91,6 +91,9 @@ class Combat {
     this._guardTimer = 0; this._guardsSpawned = 0; this._guardQueue = 0;
     this._droneTimer = 0; this._dronesSpawned = 0; this._droneQueue = 0;
     this.arsenal = new Arsenal(this); // your weapons (weapons.js)
+    // The ship's front guns (SHIP_GUNS in ship.js).
+    this.gunHeat = 0; this.gunLocked = false; this._gunCool = 0; this._gunBarrel = 0;
+    this.bolts = [];
   }
 
   addTo(scene) { this.scene = scene; this.arsenal.addTo(scene); }
@@ -185,8 +188,12 @@ class Combat {
   }
 
   // ------------------------------------------------------------------ update
-  /** input: firing (left mouse held, on foot). */
-  update(dt, { firing = false } = {}) {
+  /**
+   * input: firing (left mouse held, on foot), shipFiring (left mouse held, flying),
+   * shipAim { o, d } (the crosshair's line: the camera's position and forward).
+   */
+  update(dt, { firing = false, shipFiring = false, shipAim = null } = {}) {
+    this._updateShipGuns(dt, shipFiring, shipAim);
     const sp = this.specs;
     this.time += dt;
     this.flash = Math.max(0, this.flash - dt * 1.5);
@@ -368,6 +375,44 @@ class Combat {
     this.shots = this.shots.filter((s) => s.life > 0);
   }
 
+  // ------------------------------------------------------- the ship's guns
+  _updateShipGuns(dt, firing, aim) {
+    const G = SHIP_GUNS, ship = this.ship;
+    this.gunHeat = Math.max(0, this.gunHeat - G.cool * dt);
+    if (this.gunLocked && this.gunHeat <= G.unlock) this.gunLocked = false;
+    this._gunCool -= dt;
+    if (firing && aim && !this.gunLocked && !ship.destroyed) {
+      // Where the crosshair is: the first thing on its line (or far along it).
+      const h = this.rayFirst(aim.o, aim.d, G.range);
+      const target = h.hit ? h.at : aim.o.add(aim.d.scale(G.range * 0.7));
+      const F = ship.frame.forward, cosCone = Math.cos(G.cone * DEG);
+      while (this._gunCool <= 0 && !this.gunLocked) {
+        this._gunCool += 1 / G.rate;
+        const m = G.muzzles[this._gunBarrel++ % G.muzzles.length];
+        const from = ship.toWorld(m[0], m[1], m[2]);
+        let dir = target.sub(from).normalize();
+        const c = dir.dot(F);
+        if (c < cosCone) { // too far off the nose: as far as the guns swing
+          const side = dir.sub(F.scale(c)).normalize();
+          dir = F.scale(cosCone).add(side.scale(Math.sin(G.cone * DEG)));
+        }
+        dir = spreadDir(dir, G.spread);
+        this.bolts.push({ pos: from, vel: dir.scale(G.speed).add(ship.velocity), life: G.range / G.speed });
+        this.gunHeat += G.heatPerShot;
+        if (this.gunHeat >= 100) { this.gunHeat = 100; this.gunLocked = true; this.heist.say("Guns overheated - let them cool"); }
+      }
+    }
+    if (this._gunCool < 0) this._gunCool = 0;
+    // Bolts fly; the first enemy / car / rock on their path this frame takes the hit.
+    for (const b of this.bolts) {
+      const step = b.vel.scale(dt), len = step.length();
+      b.life -= dt;
+      const h = len > 1e-6 ? this._rayAll(b.pos, step.scale(1 / len), len, { headshots: false })[0] : null;
+      if (h) { this.applyHit(h, G.damage); b.life = 0; } else b.pos = b.pos.add(step);
+    }
+    this.bolts = this.bolts.filter((b) => b.life > 0);
+  }
+
   // --------------------------------------------------- your weapons hitting
   /** R: reload the weapon in your hands. */
   reload() { this.arsenal.reload(); }
@@ -443,6 +488,14 @@ class Combat {
         }
         scene.stroke({ stroke: color, lineWidth: color === "#9ff4ff" ? 4 : 3 });
       }
+    }
+    if (this.bolts.length) { // ship gun bolts: hot yellow streaks
+      scene.beginPath();
+      for (const b of this.bolts) {
+        const tail = b.pos.sub(b.vel.normalize().scale(7));
+        scene.moveTo(b.pos.x, b.pos.y, b.pos.z); scene.lineTo(tail.x, tail.y, tail.z);
+      }
+      scene.stroke({ stroke: "#ffd27a", lineWidth: 3 });
     }
     this.arsenal.draw(scene);
     if (this.sparks.length) {
