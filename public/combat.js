@@ -94,6 +94,11 @@ class Combat {
     // The ship's front guns (SHIP_GUNS in ship.js).
     this.gunHeat = 0; this.gunLocked = false; this._gunCool = 0; this._gunBarrel = 0;
     this.bolts = [];
+    // The top gun (TOP_GUN in ship.js), manned by a passenger.
+    this.topHeat = 0; this.topLocked = false; this._topCool = 0; this._topBarrel = 0;
+    // Flares (FLARES in ship.js): { pos, vel, life, remote }.
+    this.flares = [];
+    this.flareSalvos = FLARES.salvos; this._flareRecharge = 0; this._flareCool = 0;
     // Multiplayer (multiplayer.js sets this): { authority() → bool (my game runs the
     // enemies), remoteCrew() → [{ kind, pos, vel, sneaking }], shot(s), damage(kind, i, dmg, at) }.
     this.net = null;
@@ -151,8 +156,49 @@ class Combat {
       out.push({ kind: "crew", pos: c.position.add(c.up.scale(1.1 - 0.45 * (c.crouchAmt || 0))), vel, sneaking: c.sneaking });
     }
     if (this.net) out.push(...this.net.remoteCrew()); // the other players
-    if (!this.ship.destroyed) out.push({ kind: "ship", pos: this.ship.position, vel: this.ship.velocity });
+    if (!this.ship.destroyed) out.push(this._shipTarget());
     return out;
+  }
+
+  /** Where enemies aim at the ship: the ship, or a burning flare near it (decoy). */
+  _shipTarget() {
+    const ship = this.ship;
+    for (let i = this.flares.length - 1; i >= 0; i--) { // newest first
+      const f = this.flares[i];
+      if (f.life > 0.8 && f.pos.sub(ship.position).length() < FLARES.decoyRange) return { kind: "ship", pos: f.pos, vel: f.vel, decoy: true };
+    }
+    return { kind: "ship", pos: ship.position, vel: ship.velocity };
+  }
+
+  /** F (pilot): throw a salvo of flares out of the tail. → false if none left / too soon. */
+  launchFlares() {
+    const ship = this.ship;
+    if (ship.destroyed || this._flareCool > 0 || this.flareSalvos <= 0) return false;
+    this.flareSalvos--; this._flareCool = FLARES.cooldown;
+    if (this.flareSalvos < FLARES.salvos && this._flareRecharge <= 0) this._flareRecharge = FLARES.recharge;
+    const { forward: F, up: U, right: S } = ship.frame;
+    for (let i = 0; i < FLARES.perSalvo; i++) {
+      const side = i % 2 ? 1 : -1, k = Math.floor(i / 2);
+      const pos = ship.toWorld(-5.5, -0.6, side * 1.0);
+      const vel = ship.velocity.scale(0.75).add(S.scale(side * (9 + k * 5))).add(U.scale(3 - k * 3)).sub(F.scale(6 + Math.random() * 4));
+      this.flares.push({ pos, vel, life: FLARES.life + Math.random() * 0.8 });
+    }
+    return true;
+  }
+
+  _updateFlares(dt) {
+    this._flareCool = Math.max(0, this._flareCool - dt);
+    if (this.flareSalvos < FLARES.salvos) {
+      this._flareRecharge -= dt;
+      if (this._flareRecharge <= 0) { this.flareSalvos++; this._flareRecharge = this.flareSalvos < FLARES.salvos ? FLARES.recharge : 0; }
+    }
+    const drag = Math.exp(-0.7 * dt);
+    for (const f of this.flares) {
+      f.life -= dt;
+      f.vel = f.vel.scale(drag).add(new Point(0, -5 * dt, 0));
+      f.pos = f.pos.add(f.vel.scale(dt));
+    }
+    this.flares = this.flares.filter((f) => f.life > 0);
   }
 
   _fire(from, shooterVel, target, sp, color) {
@@ -202,8 +248,10 @@ class Combat {
    * input: firing (left mouse held, on foot), shipFiring (left mouse held, flying),
    * shipAim { o, d } (the crosshair's line: the camera's position and forward).
    */
-  update(dt, { firing = false, shipFiring = false, shipAim = null } = {}) {
+  update(dt, { firing = false, shipFiring = false, shipAim = null, topFiring = false, topAim = null } = {}) {
+    this._updateTopGun(dt, topFiring, topAim);
     this._updateShipGuns(dt, shipFiring, shipAim);
+    this._updateFlares(dt);
     const sp = this.specs;
     this.time += dt;
     this.flash = Math.max(0, this.flash - dt * 1.5);
@@ -287,7 +335,7 @@ class Combat {
       // The nearest crew member on foot (you or another player), else the ship if it's close.
       let target = null, bestD = Infinity;
       for (const t of crewTargets) { const dd = t.pos.sub(m.position).length(); if (dd < bestD) { bestD = dd; target = t; } }
-      if (!target && !this.ship.destroyed && this.ship.position.sub(m.position).length() < 90) target = { kind: "ship", pos: this.ship.position, vel: this.ship.velocity };
+      if (!target && !this.ship.destroyed && this.ship.position.sub(m.position).length() < 90) target = this._shipTarget();
       let forward = 0, strafe = 0;
       if (target) {
         const to = target.pos.sub(m.eye), dist = to.length();
@@ -422,9 +470,34 @@ class Combat {
       const step = b.vel.scale(dt), len = step.length();
       b.life -= dt;
       const h = len > 1e-6 ? this._rayAll(b.pos, step.scale(1 / len), len, { headshots: false })[0] : null;
-      if (h) { this.applyHit(h, G.damage); b.life = 0; } else b.pos = b.pos.add(step);
+      if (h) { this.applyHit(h, b.dmg || G.damage); b.life = 0; } else b.pos = b.pos.add(step);
     }
     this.bolts = this.bolts.filter((b) => b.life > 0);
+  }
+
+  /** The top gun: fires along its barrels, bending a little toward the crosshair. */
+  _updateTopGun(dt, firing, aim) {
+    const T = TOP_GUN, ship = this.ship;
+    this.topHeat = Math.max(0, this.topHeat - T.cool * dt);
+    if (this.topLocked && this.topHeat <= T.unlock) this.topLocked = false;
+    this._topCool -= dt;
+    if (firing && aim && !this.topLocked && !ship.destroyed) {
+      const h = this.rayFirst(aim.o, aim.d, T.range);
+      const target = h.hit ? h.at : aim.o.add(aim.d.scale(T.range * 0.7));
+      const B = ship.topFrame.forward, cosCone = Math.cos(T.cone * DEG);
+      while (this._topCool <= 0 && !this.topLocked) {
+        this._topCool += 1 / T.rate;
+        const from = ship.topMuzzle(this._topBarrel++);
+        let dir = target.sub(from).normalize();
+        const c = dir.dot(B);
+        if (c < cosCone) { const side = dir.sub(B.scale(c)); dir = side.length() > 1e-6 ? B.scale(cosCone).add(side.normalize().scale(Math.sin(T.cone * DEG))) : B; }
+        dir = spreadDir(dir, T.spread);
+        this.bolts.push({ pos: from, vel: dir.scale(T.speed).add(ship.velocity), life: T.range / T.speed, dmg: T.damage });
+        this.topHeat += T.heatPerShot;
+        if (this.topHeat >= 100) { this.topHeat = 100; this.topLocked = true; this.heist.say("Top gun overheated - let it cool"); }
+      }
+    }
+    if (this._topCool < 0) this._topCool = 0;
   }
 
   // --------------------------------------------------- your weapons hitting
@@ -604,6 +677,25 @@ class Combat {
         scene.moveTo(b.pos.x, b.pos.y, b.pos.z); scene.lineTo(tail.x, tail.y, tail.z);
       }
       scene.stroke({ stroke: "#ffd27a", lineWidth: 3 });
+    }
+    if (this.flares.length) { // flares: white-hot cores, orange glow, a short smoke trail
+      for (const [color, w, r] of [["rgba(255,180,60,0.55)", 7, 1.1], ["#fff6d0", 3, 0.6]]) {
+        scene.beginPath();
+        for (const f of this.flares) {
+          const p = f.pos, fl = 0.7 + 0.3 * Math.sin(f.life * 37);
+          for (const d of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) {
+            scene.moveTo(p.x - d[0] * r * fl, p.y - d[1] * r * fl, p.z - d[2] * r * fl);
+            scene.lineTo(p.x + d[0] * r * fl, p.y + d[1] * r * fl, p.z + d[2] * r * fl);
+          }
+        }
+        scene.stroke({ stroke: color, lineWidth: w });
+      }
+      scene.beginPath();
+      for (const f of this.flares) {
+        const v = f.vel.length(), tail = v > 0.5 ? f.pos.sub(f.vel.scale(4 / v)) : f.pos.add(new Point(0, 2, 0));
+        scene.moveTo(f.pos.x, f.pos.y, f.pos.z); scene.lineTo(tail.x, tail.y, tail.z);
+      }
+      scene.stroke({ stroke: "rgba(220,225,230,0.35)", lineWidth: 5 });
     }
     this.arsenal.draw(scene);
     if (this.sparks.length) {

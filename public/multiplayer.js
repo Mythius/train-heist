@@ -20,6 +20,9 @@
 //             hooked to the winch: everyone sees it. Late joiners get caught up.
 //   MONEY     the host's game counts the loot and everyone shows that total.
 //   NOISE     the loudest player's noise is everyone's.
+//   SHIP KIT  back hatch, landing gear, lights (owner sends them); flares (whoever
+//             fires them; they fool the host's enemies too); the top gun's aim
+//             and bolts (whoever mans it — one gunner at a time).
 //   GEAR      grapple lines, hatch-cutting sparks, the hunter drone (on your
 //             back or flying) and its shots, thrown grenades and their blasts.
 //
@@ -101,6 +104,12 @@ class Multiplayer {
     return null;
   }
 
+  /** Name of another player who's on the top gun right now, or null. */
+  remoteGunner() {
+    for (const r of this.remotes.values()) if (r.s && r.s.tg && this.time - r.at < 3) return this.net.nameOf(r.id);
+    return null;
+  }
+
   /** I'm taking the controls: the ship is mine now. */
   claimShip() {
     this.shipOwner = this.net.id;
@@ -178,6 +187,7 @@ class Multiplayer {
   _addFx(f) {
     if (f[0] === "b") this.bolts.push({ pos: _p(f[1]), vel: _p(f[2]), life: f[3], color: "#ffd27a", len: 7 });
     else if (f[0] === "db") this.bolts.push({ pos: _p(f[1]), vel: _p(f[2]), life: f[3], color: "#9ff4ff", len: 1.4 });
+    else if (f[0] === "fl") { const fl = { pos: _p(f[1]), vel: _p(f[2]), life: f[3], remote: true }; this._seen.add(fl); this.combat.flares.push(fl); }
     else if (f[0] === "ring") this.rings.push({ p: _p(f[1]), r: f[2], color: f[3], t: 0 });
     else this.fx.push({ a: _p(f[1]), b: _p(f[2]), t: 0, life: f[0] === "beam" ? 0.35 : 0.08, color: MP_FX_COLORS[f[3]] || "#fff", w: f[0] === "beam" ? 4 : 2 });
   }
@@ -246,6 +256,7 @@ class Multiplayer {
     for (const b of fx.beams) if (!this._seen.has(b)) { this._seen.add(b); this._outFx.push(["beam", _v(ar._abs(b.a)), _v(ar._abs(b.b)), 2]); }
     for (const b of this.combat.bolts) if (!this._seen.has(b)) { this._seen.add(b); this._outFx.push(["b", _v(b.pos), _v(b.vel), +b.life.toFixed(2)]); }
     for (const b of ar.bolts) if (!this._seen.has(b)) { this._seen.add(b); this._outFx.push(["db", _v(b.pos), _v(b.vel), +(b.life || 0.6).toFixed(2)]); }
+    for (const f of this.combat.flares) if (!this._seen.has(f)) { this._seen.add(f); this._outFx.push(["fl", _v(f.pos), _v(f.vel), +f.life.toFixed(2)]); }
     for (const r of fx.rings) if (!this._seen.has(r)) { this._seen.add(r); this._outFx.push(["ring", _v(ar._abs(r.p)), r.r, r.color]); }
     if (this._outFx.length > 40) this._outFx.splice(0, this._outFx.length - 40);
   }
@@ -278,8 +289,10 @@ class Multiplayer {
     if (this.ownsShip) {
       const s = this.ship;
       d.ship = { p: _v(s.position), v: _v(s.velocity), yaw: +s.yaw.toFixed(2), pitch: +s.pitch.toFixed(2), roll: +s.roll.toFixed(2),
-        tilt: +s.tilt.toFixed(1), ramp: +s.rampOpen.toFixed(3), rampT: s.rampTarget, dead: !!s.destroyed, hull: Math.round(this.combat.shipHealth) };
+        tilt: +s.tilt.toFixed(1), ramp: +s.rampOpen.toFixed(3), rampT: s.rampTarget, dead: !!s.destroyed, hull: Math.round(this.combat.shipHealth),
+        gear: +s.gear.toFixed(3), gearT: s.gearTarget, lt: s.lights ? 1 : 0 };
     }
+    if (this.hooks.gunning && this.hooks.gunning()) d.tg = [+this.ship.topYaw.toFixed(1), +this.ship.topPitch.toFixed(1)];
     if (this._outFx.length) { d.fx = this._outFx; this._outFx = []; }
     this.net.relay(d);
   }
@@ -302,6 +315,12 @@ class Multiplayer {
       const age = Math.min(0.25, this.time - r.at);
       target = _p(s.pos).add(_p(s.vel || [0, 0, 0]).scale(age));
       r.pos = !r.pos || r.pos.sub(target).length() > 6 ? target : r.pos.lerp(target, k);
+    }
+    // On our top gun: point it where they point it.
+    if (s.tg && this.time - r.at < 3) {
+      const g = this.ship, kk = 1 - Math.exp(-12 * dt);
+      g.topYaw += (((((s.tg[0] - g.topYaw) % 360) + 540) % 360) - 180) * kk;
+      g.topPitch += (s.tg[1] - g.topPitch) * kk;
     }
     if (!r.pos) return;
     r.look = r.look.lerp(_p(s.look), k).normalize();
@@ -353,6 +372,9 @@ class Multiplayer {
     s.rampTarget = n.rampT;
     s.rampOpen += (n.ramp - s.rampOpen) * (1 - Math.exp(-10 * dt));
     if (n.ramp >= 1 || n.ramp <= 0) s.rampOpen = n.ramp;
+    if (n.gear != null) { s.gearTarget = n.gearT; s.gear += (n.gear - s.gear) * (1 - Math.exp(-10 * dt)); if (n.gear >= 1 || n.gear <= 0) s.gear = n.gear; }
+    if (n.lt != null) s.lights = !!n.lt;
+    s._time += dt;
     s._rotorAngle = (s._rotorAngle + ROTOR.revsPerSecond * 360 * dt) % 360;
     this.combat.shipHealth = n.hull;
     if (n.dead && !s.destroyed) {

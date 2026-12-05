@@ -32,7 +32,6 @@ addEventListener("keydown", (e) => {
     ship.position = s.position; ship.yaw = s.yaw; ship.velocity = new Point(0, 0, 0);
     ship._yawRate = 0; ship._pendingYaw = 0; ship._stick = { forward: 0, strafe: 0, lift: 0 };
   }
-  if (e.code === "KeyF") scene.toggleFullscreen();
 });
 addEventListener("keyup", (e) => { keys[e.code] = false; });
 canvas.addEventListener("click", () => { if (document.pointerLockElement !== canvas) canvas.requestPointerLock(); });

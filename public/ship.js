@@ -65,6 +65,46 @@ const RAMP = {
 const CABIN_FLOOR = -1.4, CABIN_FRONT = 4.6; // you can walk up to the cockpit's back
 
 /**
+ * Landing gear (V): a nose leg and two main legs under the side pods. They fold
+ * up into the belly in flight. Down, the ship can set down on the ground on its
+ * wheels (wheel bottoms `clearance` m below the ship's centre).
+ */
+const GEAR = {
+  secondsToMove: 2.2,
+  clearance: 3.3,
+  units: [
+    { x: 4.6, y: -1.4, z: 0, fold: -90, wheelR: 0.3 },     // nose leg folds back
+    { x: 0.6, y: -1.42, z: -1.62, fold: 90, wheelR: 0.36 }, // main legs fold forward
+    { x: 0.6, y: -1.42, z: 1.62, fold: 90, wheelR: 0.36 },
+  ],
+};
+
+/**
+ * Top gun: a twin-barrel turret on the roof behind the wing. A passenger mans it
+ * from the back of the cabin (E); mouse aims, left mouse fires. Heat like the
+ * front guns. Angles are relative to the ship (yaw + = left, pitch + = up).
+ */
+const TOP_GUN = {
+  x: -3.0, y: 1.4, pivotY: 0.55,  // ship-local base, and how high the barrels' pivot sits above it
+  minPitch: -14, maxPitch: 80,
+  minPitchForward: 1,  // can't point down into the wing / rotors ahead
+  rate: 9,             // shots per second (the two barrels take turns)
+  damage: 16,
+  speed: 650, range: 650, spread: 0.4,
+  cone: 6,             // degrees the bolts can bend toward the crosshair
+  heatPerShot: 2.6, cool: 20, unlock: 35,
+  muzzles: [[2.6, 0, -0.22], [2.6, 0, 0.22]], // barrel-local
+  manSpot: [-3.4, -1.6],  // stand in the cabin between these x values to man it
+};
+
+/**
+ * Flares (F, pilot): a salvo of burning flares thrown out of the tail. While they
+ * burn near the ship, turrets, drones and guards aiming at the ship aim at a flare
+ * instead. Salvos come back over time.
+ */
+const FLARES = { salvos: 4, perSalvo: 6, recharge: 20, life: 5.5, decoyRange: 220, cooldown: 1.2 };
+
+/**
  * Front guns: twin chin autocannons under the nose + a gun pod on each sponson.
  * They fire forward (left mouse while flying), converging on the crosshair
  * (within `cone` degrees of the nose). Firing builds heat; at 100% they lock
@@ -122,7 +162,7 @@ function buildShipBody() {
   b.boxPair(-1.6, 2.6, -1.45, -0.45, 1.3, 1.95, SC.panel);
   b.box(7.5, 8.2, -1.0, -0.62, -0.25, 0.25, SC.dark);
   b.boxPair(-3.4, 5.4, 0.62, 0.7, 1.42, 1.45, SC.glow);
-  b.box(7.0, 7.4, -1.25, -1.18, -0.3, 0.3, SC.light);
+  b.box(7.0, 7.4, -1.25, -1.18, -0.3, 0.3, SC.dark);                       // landing light (off)
 
   // Wing (high, on top of the cabin) with a fairing and dark leading edge.
   b.box(-2.3, 1.7, 1.3, 1.62, -1.05, 1.05, SC.panel);
@@ -131,7 +171,9 @@ function buildShipBody() {
   // Twin tail.
   b.box(-9.0, -7.6, 1.35, 1.5, -2.95, 2.95, SC.hull);
   b.boxPair(-9.1, -7.5, 0.9, 3.5, 2.78, 2.95, SC.hull);
-  b.boxPair(-9.12, -8.85, 3.1, 3.4, 2.78, 2.96, SC.nav);
+  b.boxPair(-9.12, -8.85, 3.1, 3.4, 2.78, 2.96, SC.trim);                  // tail lights (off)
+  // Gear bays (dark wells the legs fold into).
+  for (const g of GEAR.units) b.box(g.x - (g.fold > 0 ? 0 : 1.9), g.x + (g.fold > 0 ? 1.9 : 0), g.y - 0.04, g.y, g.z - 0.3, g.z + 0.3, SC.dark);
 
   // Front guns. Chin turret: armoured housing under the nose, twin long barrels
   // with cooling jackets and muzzle brakes, ammo feed, glowing heat vents.
@@ -174,6 +216,72 @@ function buildRamp() {
   // Walk surface: dark grip plate, cyan light along the tip.
   b.face([[-0.2, 0.01, -w0 + 0.15], [-0.2, 0.01, w0 - 0.15], [-L + 0.2, 0.01, w1 - 0.08], [-L + 0.2, 0.01, -w1 + 0.08]], SC.trim);
   b.face([[-L + 0.05, 0.015, -w1 + 0.05], [-L + 0.05, 0.015, w1 - 0.05], [-L + 0.25, 0.015, w1 - 0.05], [-L + 0.25, 0.015, -w1 + 0.05]], SC.glow);
+  return b.mesh.fixOverlaps();
+}
+
+/** Lights that are on (X switches them): landing light + its beam, nav lights, tail lights. */
+function buildShipLights() {
+  const b = new CarBuilder(SC.light);
+  b.box(6.98, 7.42, -1.28, -1.24, -0.32, 0.32, SC.light);                    // landing light
+  b.box(2.0, 2.4, -1.1, -0.8, -2.0, -1.96, SC.nav);                          // left side: red
+  b.box(2.0, 2.4, -1.1, -0.8, 1.96, 2.0, SC.navGreen);                       // right side: green
+  b.boxPair(-9.14, -8.83, 3.08, 3.42, 2.76, 2.98, { fill: "#ffffff", shade: false }); // tail
+  // Beam: a faint cone forward and down from the landing light.
+  const L = new Point(7.2, -1.27, 0), a = 22 * DEG, d = new Point(Math.cos(a), -Math.sin(a), 0);
+  const u = new Point(Math.sin(a), Math.cos(a), 0), w = new Point(0, 0, 1);
+  const E = L.add(d.scale(42)), ring = [];
+  for (let i = 0; i < 12; i++) {
+    const t = (i / 12) * Math.PI * 2;
+    ring.push(E.add(u.scale(Math.cos(t) * 7)).add(w.scale(Math.sin(t) * 7)));
+  }
+  const beam = { fill: "rgba(255,241,194,0.06)", shade: false };
+  for (let i = 0; i < 12; i++) b.face([L, ring[i], ring[(i + 1) % 12]], beam);
+  return b.mesh;
+}
+
+/** White anti-collision strobes (blink while the lights are on). */
+function buildStrobes() {
+  const b = new CarBuilder("#ffffff"), W = { fill: "#ffffff", shade: false };
+  b.boxPair(-1.4, -1.0, -1.5, -1.45, 1.45, 1.8, W);   // under the side pods
+  b.box(-5.6, -5.2, 1.16, 1.24, -0.15, 0.15, W);       // top of the tail
+  return b.mesh.fixOverlaps();
+}
+
+/** One landing-gear leg. Local: hinge at the origin, leg down -Y, axle along X. */
+function buildGearLeg(wheelR) {
+  const b = new CarBuilder(SC.dark), foot = -(GEAR.clearance - 1.4) + wheelR; // wheel centre
+  b.cylY(0, 0, -0.75, 0, 0.14, 8, SC.trim);                 // upper strut
+  b.cylY(0, 0, foot, -0.7, 0.08, 8, "#c9cfd5");             // shiny oleo
+  b.box(-0.5, 0.5, foot - 0.06, foot + 0.06, -0.08, 0.08, SC.dark); // axle
+  b.box(-0.05, 0.05, -0.75, -0.1, -0.35, -0.08, SC.dark);   // drag brace
+  for (const s of [-1, 1]) {
+    b.cylX(s * 0.18, s * 0.46, foot, 0, wheelR, 10, "#1b1d20");       // tyre
+    b.cylX(s * 0.14, s * 0.48, foot, 0, wheelR * 0.45, 8, SC.panel);  // hub
+  }
+  return b.mesh.fixOverlaps();
+}
+
+/** Top gun turret: base (turns), and the gun (turns + elevates). */
+function buildTopGunBase() {
+  const b = new CarBuilder(SC.hull);
+  b.cylY(0, 0, 0, 0.14, 0.78, 12, SC.trim);                 // ring
+  b.cylY(0, 0, 0.14, 0.4, 0.62, 10, SC.hull);               // housing
+  b.box(-0.7, -0.3, 0.14, 0.62, -0.42, 0.42, SC.panel);     // ammo box at the back
+  b.box(-0.72, -0.7, 0.3, 0.5, -0.3, 0.3, SC.glow);         // power line
+  b.box(-0.2, 0.2, 0.4, 0.75, -0.48, -0.36, SC.trim);       // trunnion cheeks
+  b.box(-0.2, 0.2, 0.4, 0.75, 0.36, 0.48, SC.trim);
+  return b.mesh.fixOverlaps();
+}
+function buildTopGunBarrels() {
+  const b = new CarBuilder(SC.dark);
+  b.box(-0.35, 0.45, -0.18, 0.18, -0.36, 0.36, SC.trim);    // gun body
+  b.box(-0.05, 0.25, 0.18, 0.3, -0.08, 0.08, SC.dark);      // sight
+  for (const z of [-0.22, 0.22]) {
+    b.cylX(0.45, 1.1, 0, z, 0.12, 8, SC.trim);              // cooling shroud
+    b.cylX(1.1, 2.4, 0, z, 0.065, 8, SC.dark);              // barrel
+    b.cylX(2.4, 2.6, 0, z, 0.1, 8, SC.trim);                // muzzle brake
+    b.cylX(2.6, 2.62, 0, z, 0.045, 8, SC.nav);              // hot bore
+  }
   return b.mesh.fixOverlaps();
 }
 
@@ -272,6 +380,13 @@ class Ship {
     this._stick = { forward: 0, strafe: 0, lift: 0 }; // smoothed controls
     this.rampOpen = 0;       // 0 = closed, 1 = open
     this.rampTarget = 0;     // set to 1 to open, 0 to close
+    this.gear = 0;           // landing gear: 0 = up, 1 = down
+    this.gearTarget = 0;
+    this.onGround = false;   // sitting on its wheels
+    this.lights = true;      // X
+    this.topYaw = 0;         // top gun, relative to the ship (+ = left)
+    this.topPitch = 0;       // + = up
+    this._time = 0;
 
     this.body = buildShipBody();
     this.cockpit = buildCockpit();
@@ -279,6 +394,13 @@ class Ship {
     this.nacelles = [buildNacelle(), buildNacelle()];
     this.rotors = [buildRotor(), buildRotor()];
     this.ramp = buildRamp();
+    this.lightsMesh = buildShipLights();
+    this.strobes = buildStrobes();
+    this.gearLegs = GEAR.units.map((g) => buildGearLeg(g.wheelR));
+    this.topBase = buildTopGunBase();
+    this.topGun = buildTopGunBarrels();
+    for (const m of [this.lightsMesh, this.strobes]) m.heat = 0.6;
+    for (const m of [...this.gearLegs, this.topBase, this.topGun]) m.heat = 0.35;
     // Heat vision: warm cabin, hot engines, cool rotor blades.
     this.body.heat = 0.4; this.cockpit.heat = 0.45; this.ramp.heat = 0.3;
     for (const n of this.nacelles) n.heat = 0.75;
@@ -287,7 +409,10 @@ class Ship {
     this.place();
   }
 
-  get meshes() { return [this.body, this.ramp, this.cockpit, ...this.nacelles, ...this.rotors]; }
+  get meshes() {
+    return [this.body, this.ramp, this.cockpit, ...this.nacelles, ...this.rotors,
+      this.lightsMesh, this.strobes, ...this.gearLegs, this.topBase, this.topGun];
+  }
   addTo(scene) { for (const m of this.meshes) scene.add(m); }
   removeFrom(scene) { for (const m of this.meshes) scene.remove(m); }
 
@@ -295,6 +420,38 @@ class Ship {
     this.view = view;
     this.body.visible = view !== "cockpit";
     this.cockpit.visible = view === "cockpit";
+    this.topBase.visible = this.topGun.visible = view !== "cockpit";
+  }
+
+  /** V: lower / raise the landing gear. Returns false if it can't (sitting on it). */
+  toggleGear() {
+    if (this.gearTarget === 1 && this.onGround) return false;
+    this.gearTarget = this.gearTarget === 1 ? 0 : 1;
+    return true;
+  }
+
+  /** How far below the centre the ship touches the ground (gear down = on its wheels). */
+  get groundClearance() { return this.specs.radius - (this.specs.radius - GEAR.clearance) * this.gear; }
+
+  /** Top gun: world point of its pivot, and where the barrels point (world). */
+  get topPivot() { return this.toWorld(TOP_GUN.x, TOP_GUN.y + TOP_GUN.pivotY, 0); }
+  get topFrame() {
+    const { forward: F, up: U } = this.frame;
+    const F1 = rotateAroundAxis(F, U, this.topYaw), S1 = F1.cross(U);
+    return { forward: rotateAroundAxis(F1, S1, this.topPitch), up: rotateAroundAxis(U, S1, this.topPitch), right: S1 };
+  }
+  /** Aim the top gun along world direction `dir` (as far as it can turn). */
+  aimTopGun(dir) {
+    const { forward: F, up: U, right: S } = this.frame;
+    const yaw = Math.atan2(-dir.dot(S), dir.dot(F)) / DEG;
+    const minP = Math.abs(yaw) < 50 ? TOP_GUN.minPitchForward : TOP_GUN.minPitch;
+    const pitch = Math.max(minP, Math.min(TOP_GUN.maxPitch, Math.asin(Math.max(-1, Math.min(1, dir.dot(U)))) / DEG));
+    this.topYaw = yaw; this.topPitch = pitch;
+  }
+  /** World position of top-gun muzzle i. */
+  topMuzzle(i) {
+    const m = TOP_GUN.muzzles[i % TOP_GUN.muzzles.length], f = this.topFrame;
+    return this.topPivot.add(f.forward.scale(m[0])).add(f.up.scale(m[1])).add(f.right.scale(m[2]));
   }
 
   /** Flat heading vectors (no pitch/roll). */
@@ -344,8 +501,10 @@ class Ship {
 
     // Move, then let the world push us out of rock.
     this.position = this.position.add(this.velocity.scale(dt));
+    this.gear = Math.max(0, Math.min(1, this.gear + Math.sign(this.gearTarget - this.gear) * dt / GEAR.secondsToMove));
+    const down = this.groundClearance;
     if (collide) {
-      const fixed = collide(this.position, sp.radius);
+      const fixed = collide(this.position, sp.radius, down);
       if (fixed) {
         const push = fixed.sub(this.position);
         if (push.length() > 1e-6) {
@@ -354,7 +513,10 @@ class Ship {
         }
         this.position = fixed;
       }
-    }
+      // On the ground? (gear down, wheels within a few cm of rock)
+      const probe = this.position.add(new Point(0, -0.25, 0)), lifted = this.gear > 0.95 && collide(probe, sp.radius, down);
+      this.onGround = !!lifted && lifted.y > probe.y + 0.01;
+    } else this.onGround = false;
 
     // Looks: nose dips when speeding up, banks when strafing/turning, engines tilt with speed.
     const aF = dt > 0 ? dh.dot(F) / dt : 0, aR = dt > 0 ? dh.dot(R) / dt : 0;
@@ -362,14 +524,16 @@ class Ship {
     const speedFrac = Math.max(0, this.forwardSpeed) / sp.maxSpeed;
     const wantPitch = -Math.max(-1, Math.min(1, aF / sp.accel)) * 10 - Math.min(1, speedFrac) * 4;
     const wantRoll = Math.max(-1, Math.min(1, aR / sp.accel)) * 14 - Math.max(-25, Math.min(25, this._yawRate * 0.45));
-    this.pitch += (wantPitch - this.pitch) * ease;
-    this.roll += (wantRoll - this.roll) * ease;
+    const settle = this.onGround ? 1 - Math.exp(-6 * dt) : ease; // sitting level on its wheels
+    this.pitch += ((this.onGround ? 0 : wantPitch) - this.pitch) * settle;
+    this.roll += ((this.onGround ? 0 : wantRoll) - this.roll) * settle;
     // Engines swing over gradually, easing in and out (smoothstep of speed).
     const sf = Math.min(1, speedFrac);
     this.tilt += (sf * sf * (3 - 2 * sf) * 75 - this.tilt) * (1 - Math.exp(-1.2 * dt));
     this._rotorAngle = (this._rotorAngle + ROTOR.revsPerSecond * 360 * dt) % 360;
     const rampStep = dt / RAMP.secondsToOpen;
     this.rampOpen = Math.max(0, Math.min(1, this.rampOpen + Math.sign(this.rampTarget - this.rampOpen) * rampStep));
+    this._time += dt;
     this.place();
   }
 
@@ -403,6 +567,23 @@ class Ship {
       const spin = side * this._rotorAngle; // the two rotors turn opposite ways
       setMeshFrame(this.rotors[k], p.add(nu.scale(ROTOR.height)), rotateAroundAxis(nf, nu, spin), nu);
     });
+    // Lights: steady ones, plus strobes that blink twice a second-ish.
+    setMeshFrame(this.lightsMesh, this.position, F, U);
+    setMeshFrame(this.strobes, this.position, F, U);
+    this.lightsMesh.visible = this.lights && !this.destroyed;
+    this.strobes.visible = this.lights && !this.destroyed && (this._time % 1.3) < 0.08;
+    // Landing gear: each leg swings about the ship's side axis; hidden once folded away.
+    const g = this.gear * this.gear * (3 - 2 * this.gear);
+    GEAR.units.forEach((u, k) => {
+      const leg = this.gearLegs[k], a = u.fold * (1 - g);
+      leg.visible = this.gear > 0.03;
+      setMeshFrame(leg, this.toWorld(u.x, u.y, u.z), S, rotateAroundAxis(U, S, a));
+    });
+    // Top gun.
+    const F1 = rotateAroundAxis(F, U, this.topYaw);
+    setMeshFrame(this.topBase, this.toWorld(TOP_GUN.x, TOP_GUN.y, 0), F1, U);
+    const tf = this.topFrame;
+    setMeshFrame(this.topGun, this.topPivot, tf.forward, tf.up);
   }
 
   /** Ramp angle in degrees: + = tip below level. */
@@ -506,11 +687,13 @@ function makeShipPlatform(ship) {
 function makeShipCollider(solid, train) {
   const dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
     [1, 0, 1], [1, 0, -1], [-1, 0, 1], [-1, 0, -1]].map(([x, y, z]) => new Point(x, y, z).normalize());
-  return function collide(pos, r) {
+  // down: how far below the centre it touches the ground (less with the landing gear down).
+  return function collide(pos, r, down = r) {
     let p = pos, moved = false;
     for (const d of dirs) {
-      const hit = solid(p, d, r);
-      if (hit != null && hit < r) { p = p.sub(d.scale(r - hit)); moved = true; }
+      const rr = d.y < -0.5 ? down : r;
+      const hit = solid(p, d, rr);
+      if (hit != null && hit < rr) { p = p.sub(d.scale(rr - hit)); moved = true; }
     }
     for (const car of train ? train.cars : []) {
       const F = car.forward, U = car.up, S = F.cross(U);

@@ -2,7 +2,7 @@
 // crew-test.js — walk on the moving train in magnetic boots (open /crew-test.html).
 // World: test-world.js. Click to grab the mouse.
 //   Mouse: look    W/A/S/D: walk    Shift: run    Space: jump    Right-click / G: grapple
-//   V: first / third person    R: back onto the train    F: fullscreen
+//   V: first / third person    R: back onto the train
 // URL: ?at=330 puts the train just before the upside-down section, ?car=3 picks a car.
 // =============================================================================
 
@@ -39,7 +39,6 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyG") crew.fireGrapple();
   if (e.code === "KeyL" && !e.repeat && crew.view === "first") helmet.cycle();
   if (e.code === "KeyB" && !e.repeat) crew.setCloth(CLOTH_STYLES[(CLOTH_STYLES.indexOf(crew.rig.clothStyle) + 1) % CLOTH_STYLES.length]);
-  if (e.code === "KeyF") scene.toggleFullscreen();
 });
 addEventListener("keyup", (e) => { keys[e.code] = false; });
 canvas.addEventListener("mousedown", (e) => {

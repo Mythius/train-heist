@@ -29,7 +29,6 @@ addEventListener("keydown", (e) => {
   if (e.code === "ArrowDown") { train.speed = Math.max(0, train.speed - 4); e.preventDefault(); }
   if (e.code === "KeyC") focus = (focus + 1) % train.cars.length;
   if (e.code === "KeyV") spin = !spin;
-  if (e.code === "KeyF") scene.toggleFullscreen();
 });
 
 let last = performance.now(), fps = 60;
@@ -60,7 +59,7 @@ function frame(now) {
     `Engine roll ${eng.roll.toFixed(0)}°  lean ${eng.lean.toFixed(0)}°  mount: ${(track.mountAt(train.distance) || {}).type}`,
     `Track ${(track.length / 1000).toFixed(2)} km   ${fps.toFixed(0)} fps`,
     `Drag: orbit  Wheel: zoom  C: next car`,
-    `Up/Down: speed  Space: pause  V: spin  F: full`,
+    `Up/Down: speed  Space: pause  V: spin`,
   ];
   lines.forEach((t, i) => ctx.fillText(t, 20, 32 + i * 19));
 

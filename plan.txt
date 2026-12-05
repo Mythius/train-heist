@@ -571,3 +571,15 @@ so we never lose track.)
              scatter cannon, rail lance, arc blade, hunter drone, mag
              grenade. Guns and blade are corded to the generator; drone
              and grenades are not. Q / 4-9 switch weapons.
+2026-12-04 - Ship controls: F no longer toggles fullscreen. Z = autopilot
+             (flying: leave the controls, ship keeps pace with the train;
+             on foot: switch hover / keep pace). E (flying) = back hatch.
+             F = flares, X = lights, V = landing gear. V no longer switches
+             the view (mouse wheel does that).
+2026-12-04 - Ship got: flares (4 salvos, 1 back every 20 s; enemies aim at
+             them instead of the ship while they burn), switchable lights
+             (landing light + beam, red/green nav, white tail, strobes),
+             landing gear (lets the ship set down on its wheels; can't be
+             raised while landed), radar (top right while aboard, 500 m),
+             and a top gun turret a passenger mans from the back of the
+             cabin (E). All shared in multiplayer.

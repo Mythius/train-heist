@@ -1,6 +1,6 @@
 // =============================================================================
 // heist-test.js — the boarding loop (open /heist-test.html):
-//   fly up beside the train → E: leave the controls (autopilot holds the spot,
+//   fly up beside the train → Z: leave the controls (autopilot holds the spot,
 //   ramp opens) → walk off the ramp or grapple down → walk the train →
 //   open a cargo-car hatch (1 hack / 2 cut / 3 charge) → drop in → E grab a
 //   crate → climb out → E hook it to the ship's winch → grapple back onto the
@@ -35,6 +35,8 @@ combat.addTo(scene);
 const camera = new FreeCamera();
 
 let piloting = true;      // you're in the pilot's seat (else: on foot, autopilot flies)
+let gunning = false;      // you're on the top gun (a passenger)
+let gunAim = { yaw: 0, pitch: 5, dist: 9 }; // top gun: where you look (world angles) + camera distance
 let hold = null;          // what the autopilot holds
 let pilotView = params.get("view") === "cockpit" ? "cockpit" : "chase";
 ship.setView(pilotView);
@@ -116,6 +118,26 @@ function takeControls() {
   crew.hidden = true;
 }
 const nearCockpit = () => crew.mode === "deck" && crew.plat === ship.platform && crew.x > 2.5;
+const nearTopGun = () => crew.mode === "deck" && crew.plat === ship.platform && crew.x > TOP_GUN.manSpot[0] && crew.x < TOP_GUN.manSpot[1];
+
+// Top gun: a passenger climbs up into it (E at the back of the cabin), E again to climb down.
+function manTopGun() {
+  const other = mp.remoteGunner();
+  if (other) { heist.say(`${other} is on the top gun`); return; }
+  gunning = true;
+  crew.hidden = true;
+  const f = ship.topFrame.forward;
+  gunAim.yaw = yawOf(f); gunAim.pitch = Math.max(0, Math.asin(f.y) / DEG);
+  heist.say("On the top gun - mouse aims, left-click fires, E climbs down");
+}
+function leaveTopGun() {
+  gunning = false;
+  crew.hidden = false;
+}
+const gunLook = () => {
+  const y = gunAim.yaw * DEG, p = gunAim.pitch * DEG;
+  return new Point(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p));
+};
 
 // ---- multiplayer (net.js + multiplayer.js): the panel top-left, ?room=CODE joins ----
 const net = new Net();
@@ -123,6 +145,7 @@ const mp = new Multiplayer(net, { scene, train, ship, crew, combat, heist, carPl
   piloting: () => piloting,
   leaveControls: () => { if (piloting) leaveControls(); },
   toggleHold: () => toggleHold(),
+  gunning: () => gunning,
 });
 // Only the ship's owner's game damages it (everyone's own enemies shoot at it).
 combat.shipDamageAllowed = () => mp.ownsShip;
@@ -196,23 +219,46 @@ addEventListener("keydown", (e) => {
   if (!keys[e.code] && e.code === "Space") jumpPressed = true;
   keys[e.code] = true;
   if (e.code === "Space") e.preventDefault();
-  // H: hover. Flying: leave the controls with the ship hovering where it is (it
-  // stops dead, so you can jump out the back). On foot: switch the autopilot
-  // between hovering in place and keeping pace beside the train.
-  if (e.code === "KeyH" && !e.repeat && !ship.destroyed) {
-    if (piloting) { leaveControls(true); heist.say("Hovering - the ship holds still. Walk out the back and jump"); }
-    else if (!mp.ownsShip) { mp.requestHold(); heist.say("Asked the ship to switch: hover / keep pace"); }
+  // Z: autopilot. Flying: leave the controls; the autopilot keeps pace with the
+  // train (or hovers, if the train is far) and the back hatch opens. On foot:
+  // switch the autopilot between hovering in place and keeping pace.
+  if (e.code === "KeyZ" && !e.repeat && !ship.destroyed) {
+    if (piloting) {
+      leaveControls();
+      heist.say(hold && hold.fixed ? "Autopilot: hovering here (train too far)" : "Autopilot: keeping pace with the train (Z again: hover here)");
+    } else if (!mp.ownsShip) { mp.requestHold(); heist.say("Asked the ship to switch: hover / keep pace"); }
     else toggleHold();
   }
+  // E: flying, open / close the back hatch. On foot: pick up / hook / take the controls / man the top gun.
   if (e.code === "KeyE" && !e.repeat) {
-    if (piloting) leaveControls();
-    else if (!heist.interact() && nearCockpit() && !crew.carrying) takeControls();
+    if (piloting) {
+      ship.rampTarget = ship.rampTarget ? 0 : 1;
+      heist.say(ship.rampTarget ? "Back hatch opening" : "Back hatch closing");
+    } else if (gunning) leaveTopGun();
+    else if (!heist.interact() && !crew.carrying) {
+      if (nearCockpit()) takeControls();
+      else if (nearTopGun()) manTopGun();
+    }
   }
   if (e.code === "Digit3" && !e.repeat) chargePressed = true;
-  if (e.code === "KeyV") {
-    if (piloting) ship.setView(ship.view === "cockpit" ? "chase" : "cockpit");
-    else crew.view = crew.view === "first" ? "third" : "first";
+  // V: landing gear (the pilot's).
+  if (e.code === "KeyV" && !e.repeat) {
+    if (!piloting) heist.say("The landing gear is in the cockpit");
+    else if (!ship.toggleGear()) heist.say("Can't raise the gear - you're sitting on it");
+    else heist.say(ship.gearTarget ? "Gear down" : "Gear up");
   }
+  // F: flares (the pilot's).
+  if (e.code === "KeyF" && !e.repeat) {
+    if (!piloting) heist.say("Flares are fired from the cockpit");
+    else if (combat.launchFlares()) heist.say(`Flares! (${combat.flareSalvos} left)`);
+    else if (combat.flareSalvos <= 0) heist.say("No flares left - they reload over time");
+  }
+  // X: the ship's lights.
+  if (e.code === "KeyX" && !e.repeat) {
+    if (!piloting) heist.say("The lights are switched from the cockpit");
+    else { ship.lights = !ship.lights; heist.say(ship.lights ? "Lights on" : "Lights off"); }
+  }
+  if (gunning) return; // the rest are on-foot keys
   if (e.code === "KeyG" && !piloting) crew.fireGrapple();
   if (e.code === "KeyL" && !e.repeat) { // helmet lens
     if (!piloting && crew.view === "first") heist.say(`Lens: ${helmet.cycle().name}`);
@@ -229,13 +275,12 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyQ" && !piloting && !e.repeat) combat.arsenal.next(e.shiftKey ? -1 : 1);
   const slot = WEAPON_ORDER.findIndex((id) => `Digit${WEAPON_SPECS[id].key}` === e.code);
   if (slot >= 0 && !piloting && !e.repeat) combat.arsenal.select(WEAPON_ORDER[slot]);
-  if (e.code === "KeyF") scene.toggleFullscreen();
 });
 addEventListener("keyup", (e) => { keys[e.code] = false; });
 canvas.addEventListener("mousedown", (e) => {
   if (document.pointerLockElement !== canvas) { enterGame(); return; }
   if (e.button === 0) firing = true;
-  if (e.button === 2 && !piloting) crew.fireGrapple();
+  if (e.button === 2 && !piloting && !gunning) crew.fireGrapple();
   if (e.button === 2 && piloting) freeLook = true;
 });
 addEventListener("mouseup", (e) => {
@@ -246,7 +291,9 @@ addEventListener("mouseup", (e) => {
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   const steps = Math.sign(e.deltaY);
-  if (piloting) ship.zoom(steps); else crew.zoom(steps);
+  if (piloting) ship.zoom(steps);
+  else if (gunning) gunAim.dist = Math.max(4, Math.min(30, gunAim.dist * Math.pow(1.15, steps)));
+  else crew.zoom(steps);
 }, { passive: false });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 document.addEventListener("mousemove", (e) => {
@@ -257,6 +304,9 @@ document.addEventListener("mousemove", (e) => {
   } else if (piloting) {
     mouseTurn -= e.movementX * 0.12;
     ship.lookPitch = Math.max(-70, Math.min(50, ship.lookPitch - e.movementY * 0.12));
+  } else if (gunning) {
+    gunAim.yaw -= e.movementX * 0.12;
+    gunAim.pitch = Math.max(-40, Math.min(85, gunAim.pitch - e.movementY * 0.12));
   } else {
     crew.turnHead(-e.movementX * 0.12, -e.movementY * 0.12);
   }
@@ -304,10 +354,19 @@ function frame(now) {
     ship.autopilot(dt, holdTarget(), collide);
   }
   heist.winchDown = !piloting && !mp.remotePilot(); // the winch drops while nobody is flying
-  const usedJump = heist.update(dt, piloting ? {} : {
+  const usedJump = heist.update(dt, piloting || gunning ? {} : {
     hack: k("Digit1"), cut: k("Digit2"), charge: chargePressed, jump: jumpPressed,
   });
-  if (!piloting) {
+  if (gunning && ship.destroyed) leaveTopGun();
+  if (gunning) {
+    crew.update(dt, {}); // stays in the cabin under the turret
+    ship.aimTopGun(gunLook());
+    ship.place();
+    // Camera behind and above the turret, looking where you aim.
+    const look = gunLook(), pivot = ship.topPivot;
+    const eye = pivot.sub(look.scale(gunAim.dist)).add(new Point(0, 1.2 + gunAim.dist * 0.12, 0));
+    camera.setFrame(eye, pivot.add(look.scale(60)).sub(eye), new Point(0, 1, 0));
+  } else if (!piloting) {
     crew.update(dt, {
       forward: k("KeyW") - k("KeyS"),
       strafe: k("KeyD") - k("KeyA"),
@@ -318,10 +377,17 @@ function frame(now) {
     crew.cameraView(camera);
     heist._syncCrates(); // held crate follows where you are now, not last frame (no jitter on the train)
   }
+  // Nobody on the top gun: it swings back to face forward.
+  if (!gunning && !mp.remoteGunner()) {
+    const back = 1 - Math.exp(-1.5 * dt);
+    ship.topYaw -= ship.topYaw * back; ship.topPitch -= ship.topPitch * back;
+  }
   // After the crew moves, so held weapons sit in your hands this frame.
-  combat.piloting = piloting;
+  combat.piloting = piloting || gunning; // inside the ship: enemies can't pick you off
   combat.update(dt, {
-    firing: firing && !piloting && !combat.failed,
+    firing: firing && !piloting && !gunning && !combat.failed,
+    topFiring: firing && gunning && !combat.failed,
+    topAim: gunning ? { o: camera.position.clone(), d: camera.forward } : null,
     shipFiring: firing && piloting && !combat.failed,
     shipAim: piloting ? { o: camera.position.clone(), d: camera.forward } : null,
   });
@@ -330,7 +396,7 @@ function frame(now) {
   jumpPressed = false;
   chargePressed = false;
 
-  helmet.apply(!piloting && crew.view === "first" && !crew.dead, dt);
+  helmet.apply(!piloting && !gunning && crew.view === "first" && !crew.dead, dt);
   drawSnow(camera, dt);
   drawGrapple();
   drawBoost();
@@ -434,6 +500,59 @@ function drawVirtual(ctx, W, H) {
   ctx.fillStyle = cyan; ctx.fillRect(cx - 1, cy - 6, 2, 8);
 }
 
+// Ship radar: heading-up, centred on the ship, 500 m out. A sweep line goes round;
+// blips: train cars (grey, the engine white), rail guns (orange / red once the
+// alarm is up), drones and guards (red), your crew (cyan), flares (yellow).
+const RADAR_RANGE = 500;
+function drawRadar(ctx, cx, cy, R) {
+  const F = ship.headingForward, Rt = ship.headingRight, o = ship.position;
+  const toXY = (p) => {
+    const d = p.sub(o), x = d.dot(Rt), y = d.dot(F), k = R / RADAR_RANGE;
+    const len = Math.hypot(x, y) * k;
+    return { x: cx + x * k, y: cy - y * k, out: len > R - 3 };
+  };
+  ctx.save();
+  ctx.fillStyle = "rgba(4,18,14,0.72)";
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+  ctx.clip();
+  ctx.strokeStyle = "rgba(80,255,170,0.25)"; ctx.lineWidth = 1;
+  for (const f of [1 / 3, 2 / 3]) { ctx.beginPath(); ctx.arc(cx, cy, R * f, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy); ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R); ctx.stroke();
+  // Sweep.
+  const sw = (performance.now() / 1000) * 2.2 % (Math.PI * 2);
+  for (let i = 0; i < 14; i++) {
+    const a = sw - i * 0.05;
+    ctx.strokeStyle = `rgba(80,255,170,${(0.45 * (1 - i / 14)).toFixed(2)})`;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); ctx.stroke();
+  }
+  const dot = (p, color, r = 2.5) => {
+    const q = toXY(p);
+    if (q.out) return;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill();
+  };
+  // Train: a line through the cars.
+  ctx.strokeStyle = "rgba(200,210,220,0.7)"; ctx.lineWidth = 3; ctx.beginPath();
+  train.cars.forEach((c, i) => { const q = toXY(c.position); if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
+  ctx.stroke();
+  train.cars.forEach((c, i) => dot(c.position, i === 0 ? "#ffffff" : "#aab4bd", i === 0 ? 3.5 : 2.5));
+  const hot = combat.active ? "#ff4a3a" : "#ffb43a";
+  for (const tu of combat.turrets) if (!tu.dead) dot(tu.t.mesh.position, hot, 3);
+  for (const g of combat.guards) if (!g.dead) dot(g.m.position, "#ff4a3a", 2);
+  for (const d of combat.drones) if (!d.dead) dot(d.pos, "#ff4a3a", 3);
+  for (const f of combat.flares) dot(f.pos, "#ffe27a", 1.8);
+  if (!crew.hidden && !crew.dead) dot(crew.position, "#5fe8ff", 2.5);
+  for (const r of mp.remotes.values()) if (r.pos && r.s && !r.s.pil && !r.s.hid) dot(r.pos, "#5fe8ff", 2.5);
+  ctx.restore();
+  // Rim, the ship in the middle, label.
+  ctx.strokeStyle = "rgba(80,255,170,0.7)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = "#50ffaa";
+  ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx - 4, cy + 4); ctx.lineTo(cx + 4, cy + 4); ctx.closePath(); ctx.fill();
+  ctx.font = "11px monospace"; ctx.textAlign = "center";
+  ctx.fillText(`RADAR ${RADAR_RANGE} m`, cx, cy + R + 14);
+  ctx.textAlign = "left";
+}
+
 function drawHud() {
   const ctx = scene.ctx, W = canvas.width, H = canvas.height;
   helmet.drawOverlay(ctx, W, H);
@@ -451,24 +570,30 @@ function drawHud() {
       `Train ${near.d.toFixed(0)} m away   closing ${(closing * 3.6).toFixed(0)} km/h`,
       `Mouse turn/look  Hold right-click: look around  Wheel zoom  W/S fwd/back  A/D slide  Space/Shift up/down  Q boost`,
       `Left-click  front guns  (heat ${combat.gunHeat.toFixed(0)}%${combat.gunLocked ? " OVERHEATED" : ""})`,
-      `E  leave the controls (autopilot keeps pace with the train, ramp opens)    H  hover here (ship stops dead, ramp opens)`,
-      `V view  B cloth  L lens  F1 restart  F2 ski hill  Esc leave fullscreen`,
+      `Z  autopilot + leave the controls (keeps pace with the train, hatch opens)    E  back hatch (${ship.rampTarget ? "open" : "shut"})`,
+      `F  flares (${combat.flareSalvos} left)    X  lights (${ship.lights ? "on" : "off"})    V  landing gear (${ship.gearTarget ? "down" : "up"}${ship.onGround ? ", landed" : ""})`,
+      `B cloth  F1 restart  F2 ski hill  Esc leave fullscreen`,
     );
     if (crew.skis) lines.push(`Skis: mouse or A/D steer  W push  S brake  C tuck (faster)  Shift boosters  Space jump`);
+  } else if (gunning) {
+    lines.push(
+      `TOP GUN   heat ${combat.topHeat.toFixed(0)}%${combat.topLocked ? " OVERHEATED" : ""}`,
+      `Mouse aim  Left-click fire  Wheel zoom  E climb down  Z autopilot: hover / keep pace`,
+    );
   } else {
     const stance = crew.skis && crew.mode === "ground" ? `  SKIING ${(crew.moveSpeed * 3.6).toFixed(0)} km/h${crew.skiBoosting ? "  BOOST" : ""}${crew.crouching ? "  TUCK" : ""}` : crew.slide ? "  SLIDING" : crew.sneaking ? "  SNEAKING (guards spot you closer)" : "";
     const where = crew.dead ? "dead" : crew.mode === "deck" ? (crew.plat.kind === "inside" ? crew.plat.name : `on the ${crew.plat.name}`)
       : crew.mode === "zip" ? "on the grapple line" : crew.mode === "air" ? "in the air" : "on the rock";
     const owner = mp.active && !mp.ownsShip ? net.nameOf(mp.shipOwner) : null;
-    const ap = owner ? `${owner}'s game flies the ship (H: hover / keep pace)` : !hold ? "-" : hold.fixed ? "hovering here (H: keep pace with the train)" : `holding beside the ${train.cars[hold.ci].type} car (H: hover here)`;
+    const ap = owner ? `${owner}'s game flies the ship (Z: hover / keep pace)` : !hold ? "-" : hold.fixed ? "hovering here (Z: keep pace with the train)" : `holding beside the ${train.cars[hold.ci].type} car (Z: hover here)`;
     const err = hold && !owner ? holdTarget().position.sub(ship.position).length() : 0;
     lines.push(
       `ON FOOT  ${where}${stance}`,
       `Autopilot: ${ap} (${err.toFixed(1)} m off)   ramp ${ship.rampOpen >= 1 ? "open" : ship.rampOpen <= 0 ? "shut" : "moving"}`,
       `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  C crouch/sneak (while running: slide)  K skis  Space jump (again in the air: boost)  Right-click/G grapple`,
       `Left-click use weapon  Q / 4-9 switch weapon  R reload   (${weaponHint()})`,
-      nearCockpit() ? `E  take the controls` : `Walk to the front of the cabin and press E to fly`,
-      `V view  B cloth  L lens  F1 restart  Esc leave fullscreen`,
+      nearCockpit() ? `E  take the controls` : nearTopGun() ? `E  man the top gun` : `Front of the cabin: E to fly.  Back of the cabin: E for the top gun`,
+      `B cloth  L lens  F1 restart  Esc leave fullscreen`,
     );
   }
   lines.push(`Loot aboard: $${heist.loot.toLocaleString()} (${heist.stowed} crates)   ` +
@@ -492,23 +617,25 @@ function drawHud() {
     }
   }
 
-  if (!piloting && !crew.dead && !combat.downed) drawWeaponBar(ctx, W, H);
+  if (!piloting && !gunning && !crew.dead && !combat.downed) drawWeaponBar(ctx, W, H);
+  const aboard = piloting || gunning || (crew.mode === "deck" && crew.plat === ship.platform);
+  if (aboard && !ship.destroyed && !(helmet.active && helmet.lens.id === "virtual")) drawRadar(ctx, W - 120, 175, 95);
 
   // Crosshair: orange when the grapple would hook something.
   let hint = null, color = "rgba(255,255,255,0.8)";
-  if (!piloting && !crew.grapple && !crew.dead) {
+  if (!piloting && !gunning && !crew.grapple && !crew.dead) {
     const a = crew.aim();
     if (a && a.spot) { color = "#ffb43a"; hint = `${a.p.name} ${a.t.toFixed(0)} m`; }
     else if (a && a.p.kind === "ship") hint = "ramp is shut";
   }
   ctx.strokeStyle = color; ctx.lineWidth = 2;
   ctx.beginPath();
-  const ar = combat.arsenal, gap = piloting ? 0 : ar.id === "scatter" ? 14 : ar.id === "lance" ? 3 : 0;
+  const ar = combat.arsenal, gap = piloting || gunning ? 0 : ar.id === "scatter" ? 14 : ar.id === "lance" ? 3 : 0;
   ctx.moveTo(W / 2 - 8 - gap, H / 2); ctx.lineTo(W / 2 - gap, H / 2); ctx.moveTo(W / 2 + gap, H / 2); ctx.lineTo(W / 2 + 8 + gap, H / 2);
   ctx.moveTo(W / 2, H / 2 - 8 - gap); ctx.lineTo(W / 2, H / 2 - gap); ctx.moveTo(W / 2, H / 2 + gap); ctx.lineTo(W / 2, H / 2 + 8 + gap);
   ctx.stroke();
-  if (!piloting && ar.id === "scatter") { ctx.beginPath(); ctx.arc(W / 2, H / 2, 26, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.stroke(); }
-  if (!piloting && ar.id === "lance" && ar.charge > 0) { // charge ring: cyan, white when full
+  if (!piloting && !gunning && ar.id === "scatter") { ctx.beginPath(); ctx.arc(W / 2, H / 2, 26, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.stroke(); }
+  if (!piloting && !gunning && ar.id === "lance" && ar.charge > 0) { // charge ring: cyan, white when full
     ctx.beginPath(); ctx.arc(W / 2, H / 2, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ar.charge);
     ctx.strokeStyle = ar.charge >= 1 ? "#ffffff" : ar.charge >= WEAPON_SPECS.lance.minCharge ? "#5fe8ff" : "rgba(95,232,255,0.4)"; ctx.lineWidth = 3; ctx.stroke(); ctx.lineWidth = 2;
   }
@@ -524,7 +651,7 @@ function drawHud() {
   ctx.fillText(heist.alarm ? "ALARM — THE THEOCRACY KNOWS" : "Noise", mx, my + 8);
 
   // What you can do here + progress bar + messages (bottom centre).
-  if (!piloting && !crew.dead) {
+  if (!piloting && !gunning && !crew.dead) {
     const pr = heist.prompts();
     ctx.textAlign = "center"; ctx.font = "16px sans-serif";
     pr.lines.forEach((t, i) => {
@@ -575,6 +702,7 @@ function drawHud() {
   const ars = combat.arsenal, at = ars.ammoText();
   bar(20, H - 62, `Power ${combat.power.toFixed(0)}   ${ars.spec.name} ${at}${at.startsWith("0/") && ars.spec.reloadTime ? "  R to reload" : ""}`, combat.power / S.power, "#5fe8ff");
   bar(20, H - 20, `Ship hull ${combat.shipHealth.toFixed(0)}`, combat.shipHealth / S.shipHealth, combat.shipHealth < S.shipHealth * 0.3 ? "#ff4a3a" : "#9aa3ab");
+  if (gunning) bar(270, H - 20, combat.topLocked ? "Top gun OVERHEATED" : `Top gun heat ${combat.topHeat.toFixed(0)}%`, combat.topHeat / 100, combat.topLocked ? "#ff4a3a" : "#ffd27a");
   if (piloting) bar(270, H - 20, combat.gunLocked ? "Guns OVERHEATED" : `Guns heat ${combat.gunHeat.toFixed(0)}%`, combat.gunHeat / 100,
     combat.gunLocked ? "#ff4a3a" : combat.gunHeat > 70 ? "#ffb43a" : "#ffd27a");
   if (combat.active) {
