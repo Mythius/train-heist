@@ -11,8 +11,10 @@
 //   "ground" standing on rock / snow (not the train).
 //   "zip"    being pulled along a grapple line.
 //
-// Grapple line: fire it at a train car (or the ship's open ramp), it hooks on and
-// pulls you in; you land with boots locked. Fire again / jump to let go.
+// Grapple line: it hooks onto anything you point at. Train cars and the ship's
+// open ramp pull you in and your boots lock on; flat rock / snow you land on;
+// walls, overhangs, rails, the ship's hull and enemies you hang from (an enemy
+// on foot: you're pulled up to them and let go). Fire again / jump to let go.
 //
 // Needs: 3d.js, train.js (Train, CAR_GAP, CarBuilder, setMeshFrame,
 // rotateAroundAxis).
@@ -204,6 +206,8 @@ class CrewMember {
   constructor({ platforms = [], solid = null, specs = CREW_SPECS, colors = SUIT_COLORS.raider, cloth = "halfcape" } = {}) {
     this.platforms = platforms;
     this.solid = solid;
+    this.grappleSolid = solid;            // what the grapple bites into (can include more than you can walk on)
+    this.grappleTargets = null;           // (o, d, range) → { t, name, at(), vel(), drop } | null: moving things
     this.specs = specs;
     this.mode = "air";                    // "deck" | "air" | "ground" | "zip"
     this.position = new Point(0, 0, 0);   // feet, world
@@ -592,23 +596,50 @@ class CrewMember {
 
   // ------------------------------------------------------------ grapple line
   /**
-   * What the grapple would hook if fired now: { p, t, hit, spot } (spot = null when
-   * it would hit but can't hold, e.g. the ship with its ramp shut), or null.
+   * What the grapple would hook if fired now, or null: { t, p: { name }, and either
+   * spot (a platform to land on: p is the platform, hit = local point) or
+   * anchor (anything else: { at(), vel(), drop, floor }) }.
    */
   aim() {
+    if (this.mode === "deck" && this.plat.noJump) return null; // inside a car: no room to swing
     const sp = this.specs, ray = this.aimRay(), eye = ray.o, L = ray.d;
     let best = null;
     for (const p of this.platforms) {
-      if (p === this.plat || !p.bounds) continue;
+      if (!p.bounds || (p === this.plat && p.kind !== "car")) continue;
       const o = frameLocal(p, eye), S = p.forward.cross(p.up);
       const d = { x: L.dot(p.forward), y: L.dot(p.up), z: L.dot(S) };
       const t = rayBounds(o, d, p.bounds);
+      if (p === this.plat && t < 3) continue; // your own roof, right at your feet
       if (t != null && t <= sp.grappleRange && (!best || t < best.t)) {
         best = { p, t, hit: { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t } };
       }
     }
-    if (best) best.spot = best.p.landingSpot(best.hit);
+    if (best) {
+      const { p, hit } = best;
+      best.spot = p.landingSpot(hit);
+      // Nowhere to land (the ship with its ramp shut): hang from where it bit.
+      if (!best.spot) best.anchor = { at: () => frameWorld(p, hit.x, hit.y, hit.z), vel: () => p.velocity() };
+    }
+    const moving = this.grappleTargets && this.grappleTargets(eye, L, sp.grappleRange);
+    if (moving && (!best || moving.t < best.t)) best = { t: moving.t, p: { name: moving.name }, anchor: moving };
+    if (this.grappleSolid) {
+      const t = this.grappleSolid(eye, L, sp.grappleRange);
+      if (t != null && t > 1.5 && (!best || t < best.t)) {
+        const at = eye.add(L.scale(t));
+        best = { t, p: { name: "anchor" }, anchor: { at: () => at, vel: () => ZERO, floor: this._floorAt(at, L) } };
+      }
+    }
     return best;
+  }
+
+  /** If a hook at `at` (fired along d) is on ground you could stand on: where your feet go. */
+  _floorAt(at, d) {
+    if (!this.solid || d.y > 0.3) return null;
+    const from = at.sub(d.scale(0.5)).add(new Point(0, 0.8, 0));
+    const h = this.solid(from, new Point(0, -1, 0), 1.8);
+    if (h == null) return null;
+    const feet = from.sub(new Point(0, h, 0));
+    return Math.abs(feet.y - at.y) < 0.7 ? feet : null;
   }
 
   /** Fire the grapple where you're looking — or let go if one is out. */
@@ -617,14 +648,15 @@ class CrewMember {
     if (this.carrying) return; // hands full
     const best = this.aim();
     this.aimLock = Math.max(this.aimLock, 0.6); // turn to face where the line goes
-    if (!best || !best.spot) {
-      // Nothing to hook (or the ship's ramp is shut): the line flies out and reels back.
+    if (!best) {
+      // Nothing in reach: the line flies out and reels back.
       const ray = this.aimRay();
-      const end = ray.o.add(ray.d.scale(best ? best.t : this.specs.grappleRange));
+      const end = ray.o.add(ray.d.scale(this.specs.grappleRange));
       this.grapple = { state: "miss", end, reach: 0, back: false };
       return;
     }
-    this.grapple = { state: "shot", plat: best.p, anchor: best.hit, spot: best.spot, reach: 0 };
+    if (best.spot) this.grapple = { state: "shot", plat: best.p, anchor: best.hit, spot: best.spot, reach: 0 };
+    else this.grapple = { state: "shot", target: best.anchor, last: best.anchor.at(), reach: 0 };
   }
 
   releaseGrapple() {
@@ -637,6 +669,7 @@ class CrewMember {
     const g = this.grapple;
     if (!g) return null;
     if (g.state === "miss") return g.end;
+    if (g.target) return (g.last = g.target.at() || g.last);
     const a = g.anchor;
     return frameWorld(g.plat, a.x, a.y, a.z);
   }
@@ -674,8 +707,15 @@ class CrewMember {
 
   _updateZip(dt, { jump = 0 }) {
     const g = this.grapple, p = g.plat, sp = this.specs;
-    if (jump) { this.releaseGrapple(); return; }
+    if (jump) {
+      const hanging = g.hanging;
+      this.releaseGrapple();
+      // Letting go while hanging: kick up and forward, enough to get over a ledge.
+      if (hanging) this.velocity = this.velocity.add(this.heading.scale(2)).add(new Point(0, sp.jumpSpeed * 1.5, 0));
+      return;
+    }
     this.up = this.up.add(new Point(0, 1, 0).sub(this.up).scale(1 - Math.exp(-3 * dt))).normalize();
+    if (g.target) { this._zipToAnchor(dt, g); return; }
     const d = p.deck(g.spot.x, g.spot.z);
     if (d == null) { this.releaseGrapple(); return; } // e.g. the ramp closed on us
     const target = frameWorld(p, g.spot.x, d, g.spot.z);
@@ -683,6 +723,33 @@ class CrewMember {
     this._zip = Math.min(sp.zipSpeed, this._zip + 35 * dt); // line takes up the slack
     if (dist < 0.8 || dist < this._zip * dt) { this.placeOn(p, g.spot.x, g.spot.z, this.look); return; }
     this.velocity = p.velocity().add(to.scale(this._zip / dist));
+    this.position = this.position.add(this.velocity.scale(dt));
+  }
+
+  /** Pulled to something that isn't a deck: land on it, hang from it, or (enemies on foot) let go. */
+  _zipToAnchor(dt, g) {
+    const sp = this.specs, T = g.target, at = T.at();
+    if (!at) { this.releaseGrapple(); return; } // it's gone (shot down)
+    let target = T.floor;
+    if (!target) { // stop just short of the hook, hanging below it
+      if (!g.back) { const a = at.sub(this.eye); g.back = new Point(a.x, 0, a.z).normalize().scale(0.7); }
+      target = at.sub(g.back).sub(new Point(0, 1.2, 0));
+      if (this.solid) { // never into the ground
+        const top = new Point(target.x, at.y, target.z), h = this.solid(top, new Point(0, -1, 0), at.y - target.y);
+        if (h != null) target = new Point(target.x, at.y - h, target.z);
+      }
+    }
+    const to = target.sub(this.position), dist = to.length();
+    this._zip = Math.min(sp.zipSpeed, this._zip + 35 * dt);
+    if (g.hanging || dist < 0.8 || dist < this._zip * dt) {
+      this.position = target;
+      this.velocity = T.vel();
+      if (T.floor) { this.grapple = null; this.mode = "ground"; this.velocity = ZERO; }
+      else if (T.drop) this.releaseGrapple();
+      else g.hanging = true;
+      return;
+    }
+    this.velocity = T.vel().add(to.scale(this._zip / dist));
     this.position = this.position.add(this.velocity.scale(dt));
   }
 

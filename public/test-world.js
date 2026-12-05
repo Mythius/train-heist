@@ -161,14 +161,14 @@ function buildPeaks() {
 }
 
 const ground = scene.add(new Platform({ position: [0, 0, 0], width: 7000, depth: 7000, tileSize: 500, fill: "#e6edf2", fill2: "#dfe7ee" }));
-scene.add(buildPeaks());
+const peaks = scene.add(buildPeaks());
 const cliff = scene.add(buildCliff());
 
 // The real track: feels the cliff + ground to decide wall / ceiling / pillar mounts
 // and where to turn upside down.
 const track = new Track(points, { loop: true, probe: meshProbe([cliff, ground]) });
-scene.add(buildRailMesh(track));
-scene.add(buildSupportsMesh(track));
+const rail = scene.add(buildRailMesh(track));
+const supports = scene.add(buildSupportsMesh(track));
 
 // -----------------------------------------------------------------------------
 // Ski hill: a long snow run off the outside of the east straight (x = 450), from
@@ -232,6 +232,9 @@ function buildSkiHill() {
 const HILL = buildSkiHill();
 const hill = scene.add(HILL.mesh);
 scene.add(HILL.poles);
+
+// Everything still in the world that a grapple line can bite into.
+const grappleSolid = meshProbe([cliff, ground, hill, rail, supports, HILL.poles, peaks]);
 
 // URL options for testing, e.g. train-test.html?at=330&car=2&paused
 const params = new URLSearchParams(location.search);

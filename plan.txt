@@ -587,3 +587,14 @@ so we never lose track.)
              opens / closes the back hatch (from anywhere). Ctrl = boost
              while flying. Number keys: 1-5 weapons (rifle, scatter, lance,
              blade, drone), 6-9 tools (6 hack, 7 cut, 8 charge, 9 grenade).
+2026-12-04 - Grapple (right-click / G) hooks onto everything: rock, snow, rails,
+             the ship, rail guns, drones, guards. Flat ground: land on it.
+             Walls / hull / drones: hang (Space hops off). Guards: pulled
+             up to them. Train cars and open ramp: boots lock on as before.
+2026-12-04 - Tab = tech lens (was "virtual vision", the 4th lens). Works from
+             anywhere (on foot, flying, top gun); the game keeps running.
+             It holds everything: controls help, stats, inventory, markers,
+             compass, noise meter, suit / power / hull bars, weapon bar,
+             radar. Tech lens off = clean screen (only crosshair / aimer,
+             "press E"-style prompts, messages and banners). L cycles
+             clear / night / thermal; the tech lens isn't in that cycle.

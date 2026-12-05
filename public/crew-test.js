@@ -8,6 +8,7 @@
 
 const carPlatforms = makeCarPlatforms(train);
 const crew = new CrewMember({ platforms: carPlatforms, solid: meshProbe([cliff, ground, hill]), cloth: params.get("cloth") || "halfcape" });
+crew.grappleSolid = grappleSolid;
 crew.orbit = true;
 const helmet = new Helmet(scene, canvas);
 crew.addTo(scene);

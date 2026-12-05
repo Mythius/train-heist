@@ -532,6 +532,20 @@ class Combat {
     return h ? { ...h, hit: true } : { hit: false, at: o.add(dir.scale(range)) };
   }
 
+  /** The enemy a grapple line along this ray would catch → { t, name, at(), vel(), drop } or null. */
+  grappleTarget(o, d, range) {
+    const h = this._rayAll(o, d, range).find((x) => x.g || x.d || x.tu);
+    if (!h) return null;
+    const t = h.at.sub(o).length();
+    if (h.g) {
+      const m = h.g.m;
+      return { t, name: "guard", drop: true, at: () => (h.g.dead ? null : m.position.add(m.up.scale(1.2))), vel: () => (m.plat ? m.plat.velocity() : m.velocity) };
+    }
+    if (h.d) return { t, name: "drone", at: () => (h.d.dead ? null : h.d.pos), vel: () => h.d.vel };
+    const car = h.tu.car;
+    return { t, name: "rail gun", at: () => this._turretPos(h.tu).add(car.up.scale(1.3 * h.tu.t.scale)), vel: () => car.forward.scale(this.train.speed) };
+  }
+
   /** A piercing beam: every enemy up to the first solid thing → { enemies, end, blocker }. */
   rayPierce(o, dir, range) {
     const enemies = [];

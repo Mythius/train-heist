@@ -28,6 +28,8 @@ crew.addTo(scene);
 const heist = new Heist({ train, ship, crew, carPlatforms });
 heist.addTo(scene);
 const combat = new Combat({ train, ship, crew, heist, carPlatforms, solid });
+crew.grappleSolid = grappleSolid;
+crew.grappleTargets = (o, d, range) => combat.grappleTarget(o, d, range);
 crew.canBoost = () => combat.power >= crew.specs.boostCost;
 crew.onBoost = (cost) => { combat.power = Math.max(0, combat.power - cost); };
 crew.hasPower = () => combat.power > 1; // ski boosters run until the generator is empty
@@ -215,6 +217,11 @@ addEventListener("keydown", (e) => {
   if (e.target && e.target.tagName === "INPUT") return; // typing in the multiplayer panel
   if (e.code === "F1") { e.preventDefault(); location.reload(); return; } // restart the heist
   if (e.code === "F2") { e.preventDefault(); goToHill(); return; }       // test: top of the ski hill
+  if (e.code === "Tab") { // tech lens: menu, stats, markers (from anywhere; the game keeps running)
+    e.preventDefault();
+    if (!e.repeat) helmet.toggleTech();
+    return;
+  }
   if (e.code === "Escape") {
     if (document.fullscreenElement) document.exitFullscreen();
     else enterGame(); // works in browsers that allow it; otherwise click
@@ -458,7 +465,7 @@ function drawVirtual(ctx, W, H) {
     ctx.fillText(title, p.x + s + 4, p.y - 2);
     if (sub) { ctx.globalAlpha = 0.75; ctx.fillText(sub, p.x + s + 4, p.y + 11); ctx.globalAlpha = 1; }
   };
-  const me = crew.eye, dist = (q) => `${q.sub(me).length().toFixed(0)} m`;
+  const me = camera.position, dist = (q) => `${q.sub(me).length().toFixed(0)} m`;
   for (const cr of heist.crates) {
     if (cr.state === "placed" || cr.state === "winch") mark(cr.mesh.position, cyan, `CRATE $${cr.value.toLocaleString()}`, dist(cr.mesh.position), 0.6);
   }
@@ -492,7 +499,7 @@ function drawVirtual(ctx, W, H) {
   });
 
   // Compass (top).
-  const h = crew.heading, yaw = ((Math.atan2(h.x, -h.z) / DEG) + 360) % 360;
+  const h = piloting || gunning ? ship.headingForward : crew.heading, yaw = ((Math.atan2(h.x, -h.z) / DEG) + 360) % 360;
   const cw = 360, cx = W / 2, cy = H - 122;
   ctx.fillStyle = "rgba(5,20,28,0.45)"; ctx.fillRect(cx - cw / 2, cy - 4, cw, 22);
   ctx.font = "11px monospace";
@@ -563,7 +570,8 @@ function drawRadar(ctx, cx, cy, R) {
 function drawHud() {
   const ctx = scene.ctx, W = canvas.width, H = canvas.height;
   helmet.drawOverlay(ctx, W, H);
-  if (helmet.active && helmet.lens.id === "virtual") drawVirtual(ctx, W, H);
+  const tech = helmet.tech; // tech lens up (Tab): all the stats, help and instruments. Off: a clean screen.
+  if (tech) drawVirtual(ctx, W, H);
   mp.drawTags(ctx, camera, W, H);
   const lines = [];
   if (net.room) lines.push(`ROOM ${net.room.code}   crew: ${net.room.players.map((p) => p.name + (p.connected ? "" : " (away)")).join(", ")}   (Esc: invite / leave)`);
@@ -579,7 +587,7 @@ function drawHud() {
       `Left-click  front guns  (heat ${combat.gunHeat.toFixed(0)}%${combat.gunLocked ? " OVERHEATED" : ""})`,
       `E  leave the controls (autopilot keeps pace with the train, hatch opens)    Z  same    Q  back hatch (${ship.rampTarget ? "open" : "shut"})`,
       `F  flares (${combat.flareSalvos} left)    X  lights (${ship.lights ? "on" : "off"})    V  landing gear (${ship.gearTarget ? "down" : "up"}${ship.onGround ? ", landed" : ""})`,
-      `B cloth  F1 restart  F2 ski hill  Esc leave fullscreen`,
+      `B cloth  Tab tech lens  F1 restart  F2 ski hill  Esc leave fullscreen`,
     );
     if (crew.skis) lines.push(`Skis: mouse or A/D steer  W push  S brake  C tuck (faster)  Shift boosters  Space jump`);
   } else if (gunning) {
@@ -600,20 +608,22 @@ function drawHud() {
       `Mouse look  Wheel zoom  W/A/S/D walk  Shift run  C crouch/sneak (while running: slide)  K skis  Space jump (again in the air: boost)  Right-click/G grapple`,
       `Left-click use weapon  1-5 weapons  9 grenade  R reload  Q back hatch   (${weaponHint()})`,
       nearCockpit() ? `E  take the controls` : nearTopGun() ? `E  man the top gun` : `Front of the cabin: E to fly.  Back of the cabin: E for the top gun`,
-      `B cloth  L lens  F1 restart  Esc leave fullscreen`,
+      `B cloth  L lens  Tab tech lens  F1 restart  Esc leave fullscreen`,
     );
   }
   lines.push(`Loot aboard: $${heist.loot.toLocaleString()} (${heist.stowed} crates)   ` +
     (heist.alarm ? "ALARM!" : `noise ${heist.noise.toFixed(0)}%`));
   ctx.font = "14px monospace";
   ctx.fillStyle = "rgba(10,14,20,0.55)";
+  if (tech) {
   const boxW = Math.max(...lines.map((t) => ctx.measureText(t).width)) + 20;
   ctx.fillRect(10, 10, boxW, 32 + lines.length * 21 - 10);
   ctx.fillStyle = "#e8f6ff";
   lines.forEach((t, i) => ctx.fillText(t, 20, 32 + i * 21));
+  }
 
   // Pilot: box on the nearest car.
-  if (piloting) {
+  if (tech && piloting) {
     const p = camera.project(nearCar.position.add(nearCar.up.scale(3)), W, H);
     if (p) {
       const s = Math.max(14, Math.min(60, 1800 / Math.max(1, p.depth)));
@@ -624,17 +634,16 @@ function drawHud() {
     }
   }
 
-  if (!piloting && !gunning && !crew.dead && !combat.downed) drawWeaponBar(ctx, W, H);
+  if (tech && !piloting && !gunning && !crew.dead && !combat.downed) drawWeaponBar(ctx, W, H);
   const aboard = piloting || gunning || (crew.mode === "deck" && crew.plat === ship.platform);
-  if (aboard && !ship.destroyed && !(helmet.active && helmet.lens.id === "virtual")) drawRadar(ctx, W - 120, 175, 95);
+  if (tech && aboard && !ship.destroyed) drawRadar(ctx, 125, H - 255, 95); // left, above the bars (the inventory has the top right)
 
   // Crosshair: orange when the grapple would hook something.
   let hint = null, color = "rgba(255,255,255,0.8)";
   if (!piloting && !gunning && !crew.grapple && !crew.dead) {
     const a = crew.aim();
-    if (a && a.spot) { color = "#ffb43a"; hint = `${a.p.name} ${a.t.toFixed(0)} m`; }
-    else if (a && a.p.kind === "ship") hint = "ramp is shut";
-  }
+    if (a) { color = "#ffb43a"; hint = `${a.p.name} ${a.t.toFixed(0)} m`; }
+      }
   // Flying: the aimer, where the front guns will hit (mouse up/down moves it).
   if (piloting && !ship.destroyed) {
     const h = combat.rayFirst(ship.aimOrigin, ship.aimDir, SHIP_GUNS.range);
@@ -666,6 +675,7 @@ function drawHud() {
   if (hint) { ctx.fillStyle = color; ctx.fillText(hint, W / 2 + 14, H / 2 + 20); }
 
   // Noise meter (top right).
+  if (tech) {
   const mw = 220, mx = W - mw - 20, my = 20;
   ctx.fillStyle = "rgba(10,14,20,0.55)"; ctx.fillRect(mx - 10, my - 10, mw + 20, 46);
   ctx.fillStyle = "#2a3038"; ctx.fillRect(mx, my + 14, mw, 10);
@@ -673,6 +683,7 @@ function drawHud() {
   ctx.fillRect(mx, my + 14, mw * heist.noise / 100, 10);
   ctx.fillStyle = "#e8f6ff"; ctx.font = "13px monospace";
   ctx.fillText(heist.alarm ? "ALARM — THE THEOCRACY KNOWS" : "Noise", mx, my + 8);
+  }
 
   // What you can do here + progress bar + messages (bottom centre).
   if (!piloting && !gunning && !crew.dead) {
@@ -715,6 +726,7 @@ function drawHud() {
     ctx.textAlign = "left";
   };
   // Health, power, hull (bottom left).
+  if (tech) {
   const bar = (x, y, label, frac, color) => {
     ctx.fillStyle = "rgba(10,14,20,0.6)"; ctx.fillRect(x - 8, y - 20, 236, 38);
     ctx.fillStyle = "#2a3038"; ctx.fillRect(x, y, 220, 9);
@@ -734,12 +746,13 @@ function drawHud() {
     ctx.fillStyle = "#ffb4a8"; ctx.font = "13px monospace";
     ctx.fillText(`Guards ${combat.aliveGuards}  Drones ${combat.aliveDrones}  Turrets ${combat.aliveTurrets}`, W - 240, 82);
   }
+  }
   if (combat.flash > 0) { ctx.fillStyle = `rgba(200,20,10,${(combat.flash * 0.6).toFixed(2)})`; ctx.fillRect(0, 0, W, H); }
 
   if (combat.failed) banner("MISSION FAILED", `${combat.failed}   Press F1 to try again`);
   else if (combat.downed) banner(`DOWN — bleeding out ${combat.bleed.toFixed(0)} s`, "A crewmate could revive you (AI crew comes later)");
   else if (crew.dead && !piloting) banner("You fell", "Press F1 to start again");
-  else if (document.pointerLockElement !== canvas && !params.has("nolock")) banner("Click to play", "Goes fullscreen and grabs the mouse — Esc gets you out");
+  else if (document.pointerLockElement !== canvas && !params.has("nolock")) banner("Click to play", "Goes fullscreen and grabs the mouse — Esc gets you out — Tab: tech lens (stats, controls, map markers)");
 }
 
 // What the weapon in your hands does (one line for the help box).
