@@ -139,6 +139,9 @@ TRAIN DIFFICULTY
 =====================================================================
 4. THE MAIN MAP - THE RAIL NETWORK
 =====================================================================
+NOTE (2026-12-04): the game is now LEVEL-BASED, not open world. The
+rail network below is where the levels take place, not one big map
+you roam. (How the levels are picked and laid out is still open.)
 - A network of train tracks spread across a maze of snowy mountains.
 - Tracks go through: valleys, tunnels, bridges over chasms, cliff
   edges, switch junctions where lines split.
@@ -394,9 +397,8 @@ THE SHIP
  [x] Q11. ANSWERED: Realistic but fast.
 
 THE WORLD
- [ ] Q12. Is the mountain map one big open area you fly around
-          freely, or do you pick a mission and go straight to a
-          train?
+ [x] Q12. ANSWERED: Level game, not open world. You pick a level
+          (a mission) and play that; no big map to fly around freely.
  [ ] Q13. Can you walk around Ainkrad, or is the city a menu?
  [x] Q14. ANSWERED: Yes - day/night cycle AND storms/blizzards.
 
@@ -598,3 +600,38 @@ so we never lose track.)
              radar. Tech lens off = clean screen (only crosshair / aimer,
              "press E"-style prompts, messages and banners). L cycles
              clear / night / thermal; the tech lens isn't in that cycle.
+2026-12-04 - The game is a LEVEL game, not open world. Each heist is
+             its own level instead of one big map you fly around.
+             (Answers Q12.)
+2026-12-05 - Menu screen (menu.html): the crew sits on the benches in the
+             back of the ship, back hatch open, flying ahead of the train.
+             A monitor hangs from the cabin ceiling; you click it with the
+             mouse. Buttons: PLAY (level list; in a room the host starts
+             the level for everyone), MULTIPLAYER (name, create / join a
+             room, invite link), CREW (name, cloth), SETTINGS (mouse speed,
+             invert up/down, list of controls). Only players in your room
+             sit on the benches (solo: just you). Opening a screen moves
+             the camera in close to the monitor.
+2026-12-05 - Mobile controls (phones / tablets), on the menu and the heist
+             level. They show up by themselves on a touch screen. Left
+             half: a joystick appears under your thumb (pushed all the
+             way = run). Right half: drag to look / aim. Round buttons on
+             the right change with what you're doing - on foot: fire,
+             jump, grapple, use, crouch, reload, next weapon, and hack /
+             cut / blast at a hatch; flying: guns, up, down, boost, leave
+             seat, hatch, flares, lights, gear; top gun: fire, climb down.
+             A row on top: tech lens, view, lens, skis, autopilot, ship
+             hatch, restart, and the multiplayer panel. Turn the phone
+             sideways to play.
+2026-12-05 - Screen-edge effects: under 40% health red, dark edges close in
+             with a heartbeat pulse (faster when lower). Downed: dark and
+             red, the clear middle shrinks as you bleed out. Dead: the world
+             goes dark red. Revived: eyes open with a blink, the red fades.
+2026-12-05 - Reviving (multiplayer): walk up to a downed crewmate and hold E
+             (touch: hold USE) for 3 s; they get up with 35 health. The
+             downed player sees who is reviving them. Solo still bleeds out.
+2026-12-05 - Freezing only happens in storms / cold places. Out in a
+             blizzard you get colder (faster on a train roof, skiing, in the
+             air); inside the ship or a train car you warm up. Frost creeps
+             in from the screen edges; fully frozen = losing health. No real
+             storms yet: F3 starts / stops a test blizzard for the room.

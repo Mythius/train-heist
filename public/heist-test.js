@@ -20,7 +20,7 @@ function spawnShip() {
 const ship = new Ship(spawnShip());
 ship.addTo(scene);
 const carPlatforms = makeCarPlatforms(train);
-const crew = new CrewMember({ platforms: [...carPlatforms, ship.platform], solid, cloth: params.get("cloth") || "halfcape" });
+const crew = new CrewMember({ platforms: [...carPlatforms, ship.platform], solid, cloth: params.get("cloth") || localStorage.getItem("cloth") || "halfcape" }); // cloth: picked in the menu
 crew.orbit = true;                 // third person: the mouse moves the camera, not the body
 const helmet = new Helmet(scene, canvas);
 // Boost jump runs on the suit generator (set up after combat exists, below).
@@ -151,6 +151,78 @@ const mp = new Multiplayer(net, { scene, train, ship, crew, combat, heist, carPl
 });
 // Only the ship's owner's game damages it (everyone's own enemies shoot at it).
 combat.shipDamageAllowed = () => mp.ownsShip;
+
+const screenFx = new ScreenFX(); // red / dark / frost screen edges (screenfx.js)
+
+// ---- reviving: walk up to a downed crewmate and hold E (touch: hold USE) ----
+const REVIVE = { time: 3, reach: 2.6 };
+let reviveT = 0, reviveWho = null, reviveSent = 0;   // me reviving someone
+let revivedBy = null;                               // someone reviving me: { name, p, at }
+/** The downed crewmate next to you, if any. */
+function downedMate() {
+  if (!onFoot() || crew.carrying) return null;
+  let best = null, bestD = REVIVE.reach;
+  for (const r of mp.remotes.values()) {
+    if (!r.s || !r.s.dn || !r.pos || mp.time - r.at > 3) continue;
+    const d = r.pos.sub(crew.position).length();
+    if (d < bestD) { bestD = d; best = r; }
+  }
+  return best;
+}
+function updateRevive(dt) {
+  const mate = downedMate();
+  if (mate && keys.KeyE) {
+    if (reviveWho !== mate.id) { reviveWho = mate.id; reviveT = 0; }
+    reviveT += dt;
+    if (performance.now() - reviveSent > 200) { reviveSent = performance.now(); net.relay({ k: "rv", to: mate.id, p: +Math.min(1, reviveT / REVIVE.time).toFixed(2) }); }
+    if (reviveT >= REVIVE.time) {
+      net.relay({ k: "rv", to: mate.id, done: true });
+      heist.say(`You got ${net.nameOf(mate.id)} back up`);
+      reviveT = 0; reviveWho = null; keys.KeyE = false;
+    }
+  } else {
+    if (reviveWho && reviveT > 0) net.relay({ k: "rv", to: reviveWho, p: 0 }); // let go
+    reviveT = 0; reviveWho = null;
+  }
+  if (revivedBy && (performance.now() - revivedBy.at > 600 || !combat.downed)) revivedBy = null;
+}
+
+// ---- storms: freezing. Out in a blizzard you get colder (faster on the train roof or
+// skiing); inside the ship or a train car you warm up. Fully frozen: you lose health.
+// No real storms yet: F3 starts / stops a test blizzard (for everyone in the room). ----
+const COLD = { freezeTime: 60, warmTime: 10, thawTime: 40, damage: 5 };
+let storm = false, cold = 0;
+const calmWind = wind.clone();
+function setStorm(on, from = null) {
+  storm = on;
+  const w = on ? new Point(17, -11, 7) : calmWind;
+  wind.x = w.x; wind.y = w.y; wind.z = w.z;
+  heist.say(on ? `${from ? `${from}: ` : ""}Blizzard! Get inside or you'll freeze` : `${from ? `${from}: ` : ""}The storm is over`);
+}
+const sheltered = () => piloting || gunning || (crew.plat && (crew.plat === ship.platform || crew.plat.kind === "inside"));
+function updateCold(dt) {
+  if (storm && !sheltered() && !crew.dead) {
+    const exposed = (crew.plat && crew.plat.kind === "car") || (crew.skis && crew.mode === "ground") || crew.mode === "air" || crew.mode === "zip";
+    cold = Math.min(1, cold + (dt / COLD.freezeTime) * (exposed ? 1.6 : 1));
+  } else cold = Math.max(0, cold - dt / (storm ? COLD.warmTime : COLD.thawTime));
+  if (cold >= 1 && combat.crewOnFoot) {
+    combat.crewHealth -= COLD.damage * dt; combat._lastHit = combat.time; // no healing while frozen
+    if (combat.crewHealth <= 0) combat.hurtCrew(1); // → downed
+  }
+}
+
+// Messages for reviving and storms (multiplayer.js handles the rest).
+{
+  const mpRelay = net.onRelay;
+  net.onRelay = (from, d) => {
+    mpRelay(from, d);
+    if (!d || typeof d !== "object") return;
+    if (d.k === "rv" && d.to === net.id) {
+      if (d.done) { combat.revive(); revivedBy = null; }
+      else revivedBy = d.p > 0 ? { name: net.nameOf(from), p: d.p, at: performance.now() } : null;
+    } else if (d.k === "storm" && !!d.on !== storm) setStorm(!!d.on, net.nameOf(from));
+  };
+}
 (function setupLobby() {
   const $ = (id) => document.getElementById(id);
   const panel = $("mp"), nameIn = $("mpName"), codeIn = $("mpCode");
@@ -217,6 +289,7 @@ addEventListener("keydown", (e) => {
   if (e.target && e.target.tagName === "INPUT") return; // typing in the multiplayer panel
   if (e.code === "F1") { e.preventDefault(); location.reload(); return; } // restart the heist
   if (e.code === "F2") { e.preventDefault(); goToHill(); return; }       // test: top of the ski hill
+  if (e.code === "F3") { e.preventDefault(); setStorm(!storm); net.relay({ k: "storm", on: storm }); return; } // test: blizzard
   if (e.code === "Tab") { // tech lens: menu, stats, markers (from anywhere; the game keeps running)
     e.preventDefault();
     if (!e.repeat) helmet.toggleTech();
@@ -310,8 +383,16 @@ canvas.addEventListener("wheel", (e) => {
   else crew.zoom(steps);
 }, { passive: false });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-document.addEventListener("mousemove", (e) => {
+// Mouse speed and invert up/down: set in the menu (SETTINGS).
+const MOUSE_SENS = Number(localStorage.getItem("mouseSens")) || 1;
+const MOUSE_INV_Y = localStorage.getItem("invertY") === "1" ? -1 : 1;
+document.addEventListener("mousemove", (ev) => {
   if (document.pointerLockElement !== canvas) return;
+  lookBy(ev.movementX, ev.movementY);
+});
+// Look / aim / turn by a mouse (or finger) movement in pixels.
+function lookBy(dx, dy) {
+  const e = { movementX: dx * MOUSE_SENS, movementY: dy * MOUSE_SENS * MOUSE_INV_Y };
   if (piloting && freeLook) {
     ship.freeYaw -= e.movementX * 0.15;
     ship.freePitch = Math.max(-70, Math.min(70, ship.freePitch - e.movementY * 0.15));
@@ -324,7 +405,66 @@ document.addEventListener("mousemove", (e) => {
   } else {
     crew.turnHead(-e.movementX * 0.12, -e.movementY * 0.12);
   }
+}
+
+// ---- touch controls (phones / tablets): touch.js ----
+// Left half: joystick. Right half: drag to look. Buttons change with what you're doing.
+const onFoot = () => !piloting && !gunning && !crew.dead;
+const atHatch = () => { const c = onFoot() && heist.context(); return !!(c && c.hatch && c.hatch.state === "closed" && !crew.carrying); }; // (stays up while you hack / cut)
+const nextWeapon = () => {
+  const next = WEAPON_ORDER[(WEAPON_ORDER.indexOf(combat.arsenal.id) + 1) % WEAPON_ORDER.length];
+  const code = `Digit${WEAPON_SPECS[next].key}`;
+  dispatchEvent(new KeyboardEvent("keydown", { code })); dispatchEvent(new KeyboardEvent("keyup", { code }));
+};
+const toggleView = () => {
+  if (piloting) ship.zoom(ship.view === "cockpit" ? 1 : -50);
+  else if (gunning) gunAim.dist = gunAim.dist > 6 ? 4 : 12;
+  else crew.zoom(crew.view === "first" ? 1 : -50);
+};
+const touch = new TouchControls({
+  look: (dx, dy) => lookBy(dx * 2.2, dy * 2.2),
+  onEnable: () => document.body.classList.add("touch"),
+  buttons: [
+    // Always: fire (big, bottom right).
+    { id: "fire", label: () => (piloting ? "GUNS" : combat.arsenal.id === "blade" ? "SWING" : combat.arsenal.id === "grenade" ? "THROW" : "FIRE"),
+      big: true, hold: true, at: [22, 22, 86], down: () => { firing = true; }, up: () => { firing = false; }, show: () => !crew.dead || piloting || gunning },
+    // On foot.
+    { id: "jump", label: "JUMP", key: "Space", hold: true, at: [122, 18, 64], show: onFoot },
+    { id: "grap", label: "GRAPPLE", key: "KeyG", at: [116, 98, 60], show: onFoot },
+    { id: "use", label: "USE", key: "KeyE", hold: true, at: [28, 122, 60], show: onFoot }, // hold: revive a crewmate
+    { id: "crouch", label: "CROUCH", key: "KeyC", hold: true, at: [198, 20, 54], show: onFoot },
+    { id: "reload", label: "RELOAD", key: "KeyR", at: [192, 90, 50], show: () => onFoot() && !!WEAPON_SPECS[combat.arsenal.id].reloadTime },
+    { id: "weapon", label: () => `${WEAPON_SPECS[combat.arsenal.id].short}<br>▶`, at: [108, 172, 52], tap: nextWeapon, show: onFoot },
+    { id: "hack", label: "HACK<br>(quiet)", key: "Digit6", hold: true, at: [24, 196, 56], show: atHatch },
+    { id: "cut", label: "CUT", key: "Digit7", hold: true, at: [24, 260, 56], show: atHatch },
+    { id: "charge", label: "BLAST", key: "Digit8", at: [24, 324, 56], show: atHatch },
+    // Flying.
+    { id: "up", label: "UP", key: "Space", hold: true, at: [122, 18, 64], show: () => piloting },
+    { id: "boost", label: "BOOST", key: "ControlLeft", hold: true, at: [116, 98, 60], show: () => piloting },
+    { id: "exit", label: () => (piloting ? "LEAVE<br>SEAT" : "CLIMB<br>DOWN"), key: "KeyE", at: [28, 122, 60], show: () => piloting || gunning },
+    { id: "down", label: "DOWN", key: "ShiftLeft", hold: true, at: [198, 20, 54], show: () => piloting },
+    { id: "hatchQ", label: "HATCH", key: "KeyQ", at: [192, 90, 50], show: () => piloting },
+    { id: "flares", label: () => `FLARES<br>${combat.flareSalvos}`, key: "KeyF", at: [108, 172, 52], show: () => piloting },
+    { id: "lights", label: "LIGHTS", key: "KeyX", at: [24, 196, 50], show: () => piloting },
+    { id: "gear", label: "GEAR", key: "KeyV", at: [24, 256, 50], show: () => piloting },
+    // Top row.
+    { id: "tech", label: "TECH LENS", key: "Tab", at: "top" },
+    { id: "view", label: "VIEW", at: "top", tap: toggleView },
+    { id: "lens", label: "LENS", key: "KeyL", at: "top", show: () => onFoot() && crew.view === "first" },
+    { id: "ski", label: () => (crew.skis ? "SKIS OFF" : "SKIS"), key: "KeyK", at: "top", show: onFoot },
+    { id: "auto", label: "AUTOPILOT", key: "KeyZ", at: "top", show: () => !piloting && !ship.destroyed },
+    { id: "hatchTop", label: "SHIP HATCH", key: "KeyQ", at: "top", show: () => !piloting && !ship.destroyed },
+    { id: "again", label: "RESTART", at: "top", tap: () => location.reload(), show: () => !!combat.failed || (crew.dead && !piloting) },
+    { id: "menu", label: "≡", at: "top", tap: () => document.getElementById("mp").classList.toggle("open") },
+  ],
 });
+if (params.has("touch")) touch.enable(); // test: touch controls with a mouse
+// Test the screen effects: ?onfoot&hp=20 (low health), ?onfoot&down (downed), ?cold=0.8 (blizzard, that cold)
+if (params.get("hp")) combat.crewHealth = Number(params.get("hp"));
+if (params.has("down")) { combat.piloting = false; combat.hurtCrew(999); }
+if (params.get("hp") || params.has("down") || params.get("cold")) screenFx.snap = true;
+if (params.get("cold")) { setStorm(true); cold = Number(params.get("cold")); }
+addEventListener("resize", () => { if (touch.active) fit(); }); // phones turn sideways in fullscreen too
 
 // ---- loop ----
 let last = performance.now(), fps = 60;
@@ -333,6 +473,7 @@ function frame(now) {
   last = now;
   fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
   const k = (c) => (keys[c] ? 1 : 0);
+  const axis = (v) => Math.max(-1, Math.min(1, v));
 
   train.update(dt);
   if (!mp.ownsShip) {
@@ -347,8 +488,8 @@ function frame(now) {
     if (piloting) ship.cameraView(camera);
   } else if (piloting) {
     ship.update(dt, {
-      forward: k("KeyW") - k("KeyS"),
-      strafe: k("KeyD") - k("KeyA"),
+      forward: axis(k("KeyW") - k("KeyS") + touch.stick.y),
+      strafe: axis(k("KeyD") - k("KeyA") + touch.stick.x),
       lift: k("Space") - (k("ShiftLeft") || k("ShiftRight")),
       turn: k("ArrowLeft") - k("ArrowRight"),
       boost: k("ControlLeft") || k("ControlRight"),
@@ -382,9 +523,9 @@ function frame(now) {
     camera.setFrame(eye, pivot.add(look.scale(60)).sub(eye), new Point(0, 1, 0));
   } else if (!piloting) {
     crew.update(dt, {
-      forward: k("KeyW") - k("KeyS"),
-      strafe: k("KeyD") - k("KeyA"),
-      run: k("ShiftLeft") || k("ShiftRight"),
+      forward: axis(k("KeyW") - k("KeyS") + touch.stick.y),
+      strafe: axis(k("KeyD") - k("KeyA") + touch.stick.x),
+      run: k("ShiftLeft") || k("ShiftRight") || Math.hypot(touch.stick.x, touch.stick.y) > 0.9, // touch: stick pushed all the way = run
       jump: jumpPressed && !usedJump ? 1 : 0,
       crouch: k("KeyC"),
     });
@@ -406,6 +547,8 @@ function frame(now) {
     shipAim: piloting ? { o: ship.aimOrigin, d: ship.aimDir } : null,
   });
   mp.update(dt);
+  updateRevive(dt);
+  updateCold(dt);
   mouseTurn = 0;
   jumpPressed = false;
   chargePressed = false;
@@ -419,6 +562,7 @@ function frame(now) {
   mp.draw(scene);
   scene.drawFrom(camera);
   drawHud();
+  touch.update();
   requestAnimationFrame(frame);
 }
 
@@ -489,6 +633,7 @@ function drawVirtual(ctx, W, H) {
     ["Carrying", crew.carrying ? `crate $${crew.carrying.value.toLocaleString()}` : "-"],
     ["Loot aboard", `$${heist.loot.toLocaleString()} (${heist.stowed})`],
     ["Status", heist.alarm ? "ALARM" : `quiet (noise ${heist.noise.toFixed(0)}%)`],
+    ["Cold", storm ? `${(cold * 100).toFixed(0)}%${sheltered() ? " (sheltered)" : ""}` : "-"],
   ];
   ctx.fillStyle = "rgba(5,20,28,0.55)"; ctx.fillRect(x - 12, 100, 242, rows.length * 20 + 16);
   ctx.strokeStyle = "rgba(95,232,255,0.6)"; ctx.strokeRect(x - 12, 100, 242, rows.length * 20 + 16);
@@ -567,9 +712,17 @@ function drawRadar(ctx, cx, cy, R) {
   ctx.textAlign = "left";
 }
 
+let hudLast = performance.now(), hudDt = 0;
 function drawHud() {
+  const nowMs = performance.now(); hudDt = Math.min(0.1, (nowMs - hudLast) / 1000); hudLast = nowMs;
   const ctx = scene.ctx, W = canvas.width, H = canvas.height;
   helmet.drawOverlay(ctx, W, H);
+  if (storm) { ctx.fillStyle = "rgba(225,235,245,0.22)"; ctx.fillRect(0, 0, W, H); } // blizzard whiteout
+  screenFx.draw(ctx, W, H, hudDt, {
+    health: combat.crewHealth / combat.specs.crewHealth, downed: combat.downed && !combat.failed,
+    bleed: combat.bleed / combat.specs.bleedOut, reviving: revivedBy ? revivedBy.p : 0,
+    dead: (crew.dead && !combat.downed && !piloting) || !!combat.failed, cold,
+  });
   const tech = helmet.tech; // tech lens up (Tab): all the stats, help and instruments. Off: a clean screen.
   if (tech) drawVirtual(ctx, W, H);
   mp.drawTags(ctx, camera, W, H);
@@ -688,6 +841,12 @@ function drawHud() {
   // What you can do here + progress bar + messages (bottom centre).
   if (!piloting && !gunning && !crew.dead) {
     const pr = heist.prompts();
+    const mate = downedMate();
+    if (mate) {
+      pr.lines.unshift(`${touch.active ? "Hold USE" : "Hold E"}  revive ${net.nameOf(mate.id)}`);
+      if (reviveT > 0) pr.progress = { label: `Reviving ${net.nameOf(mate.id)}…`, frac: reviveT / REVIVE.time };
+    }
+    if (storm && cold > 0.5 && !sheltered()) pr.lines.push(cold >= 1 ? "FREEZING - get inside the ship or a train car!" : "Getting cold - get inside");
     ctx.textAlign = "center"; ctx.font = "16px sans-serif";
     pr.lines.forEach((t, i) => {
       const y = H - 70 - (pr.lines.length - 1 - i) * 26;
@@ -750,9 +909,10 @@ function drawHud() {
   if (combat.flash > 0) { ctx.fillStyle = `rgba(200,20,10,${(combat.flash * 0.6).toFixed(2)})`; ctx.fillRect(0, 0, W, H); }
 
   if (combat.failed) banner("MISSION FAILED", `${combat.failed}   Press F1 to try again`);
-  else if (combat.downed) banner(`DOWN — bleeding out ${combat.bleed.toFixed(0)} s`, "A crewmate could revive you (AI crew comes later)");
+  else if (combat.downed) banner(revivedBy ? `${revivedBy.name} is reviving you… ${Math.round(revivedBy.p * 100)}%` : `DOWN — bleeding out ${combat.bleed.toFixed(0)} s`,
+    revivedBy ? "Hang on" : mp.active ? "A crewmate can revive you: they hold E next to you" : "Solo: nobody can revive you (AI crew comes later)");
   else if (crew.dead && !piloting) banner("You fell", "Press F1 to start again");
-  else if (document.pointerLockElement !== canvas && !params.has("nolock")) banner("Click to play", "Goes fullscreen and grabs the mouse — Esc gets you out — Tab: tech lens (stats, controls, map markers)");
+  else if (document.pointerLockElement !== canvas && !params.has("nolock") && !touch.active) banner("Click to play", "Goes fullscreen and grabs the mouse — Esc gets you out — Tab: tech lens (stats, controls, map markers)");
 }
 
 // What the weapon in your hands does (one line for the help box).

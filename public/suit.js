@@ -10,7 +10,7 @@
 //
 // Animated: walk / run cycle, aiming (head and gun follow the look), sword
 // swings, grenade throws, jumping, crouching / sneaking, sliding, boost jets, hanging on the grapple line,
-// carrying a crate, downed.
+// carrying a crate, downed, sitting (mode "sit", for the menu's bench).
 //
 //   const rig = new SuitRig(SUIT_COLORS.raider, { cloth: "halfcape" });
 //   rig.addTo(scene);
@@ -507,6 +507,16 @@ class SuitRig {
       T.ua = [48 + rel * 0.75, 22 + rel * 0.75]; T.out = [-20, 12]; T.fa = [58, 82];
     };
 
+    if (st.mode === "sit") {
+      // Sitting on a bench: thighs level, shins straight down, hands resting on the knees,
+      // weapon slung. st.sitHeight = how high the seat is above the feet (m).
+      const breathe = Math.sin(this.time * 1.6) * 0.008;
+      T.th = [86, 90]; T.sh = [-84, -92]; T.bt = [-2, 2];
+      T.bob = (st.sitHeight ?? 0.45) + 0.08 - 0.93 + breathe; T.lean = -6;
+      T.ua = [24, 20]; T.out = [14, 14]; T.fa = [62, 66]; T.rifle = "back";
+      T.head = aim;
+      return T;
+    }
     if (st.mode === "zip") {
       const sway = Math.sin(this.time * 3) * 8;
       T.ua = [150, 168]; T.out = [10, -4]; T.fa = [20, 8];

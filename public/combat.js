@@ -211,6 +211,17 @@ class Combat {
   }
 
   // ------------------------------------------------------------------ damage
+  /** A crewmate got you back up (multiplayer: they held E next to you). */
+  revive(health = 35) {
+    if (!this.downed || this.failed) return;
+    this.downed = false;
+    this.crewHealth = health;
+    this.bleed = this.specs.bleedOut;
+    this._lastHit = this.time; // no instant regen
+    this.crew.dead = false;
+    this.heist.say("You're back up!");
+  }
+
   hurtCrew(dmg) {
     if (!this.crewOnFoot) return;
     this.crewHealth -= dmg;
@@ -262,7 +273,7 @@ class Combat {
     if (!this.downed && this.time - this._lastHit > sp.regenDelay) this.crewHealth = Math.min(sp.crewHealth, this.crewHealth + sp.regenRate * dt);
     if (this.downed && !this.failed) {
       this.bleed -= dt;
-      if (this.bleed <= 0) this.failed = "You bled out — no crewmate to revive you.";
+      if (this.bleed <= 0) this.failed = "You bled out — nobody got to you in time.";
     }
     if (this.crew.dead && !this.downed && !this.failed) this.failed = "You fell to your death.";
 

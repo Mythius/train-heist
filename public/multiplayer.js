@@ -268,7 +268,7 @@ class Multiplayer {
     const c = this.crew, w = c.weaponState || {};
     const id = c.mode === "deck" ? this._platId(c.plat) : null;
     const d = {
-      k: "me", pil: this.hooks.piloting(), hid: !!c.hidden, mode: c.mode, dead: !!c.dead,
+      k: "me", pil: this.hooks.piloting(), hid: !!c.hidden, mode: c.mode, dead: !!c.dead, dn: !!this.combat.downed && !this.combat.failed, // dn: downed, can be revived
       look: _v(c.look), up: _v(c.up),
       st: {
         speed: +(c.moveSpeed || 0).toFixed(2), crouch: c.crouching ? 1 : 0, slide: !!c.slide, skis: !!c.skis,

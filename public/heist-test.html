@@ -21,6 +21,10 @@
     #mp .code { font-size: 22px; color: #ffd27a; letter-spacing: 4px; }
     #mp .small { color: #8fb7c2; font-size: 12px; }
     #mp.playing { display: none; }
+    /* Touch screens: the panel opens from the ≡ button (top) instead of Esc. */
+    body.touch #mp { display: none; top: 52px; }
+    body.touch #mp.open { display: block; }
+    body.touch { touch-action: none; }
   </style>
 </head>
 <body>
@@ -39,6 +43,7 @@
     </div>
     <div id="mpStatus" class="small"></div>
     <div class="small">Click the game to play. Esc to come back here.</div>
+    <div class="small" style="margin-top:6px"><a href="menu.html" style="color:#5fe8ff">&lt; Back to the menu</a></div>
   </div>
   <script src="3d.js"></script>
   <script src="train.js"></script>
@@ -52,6 +57,8 @@
   <script src="net.js"></script>
   <script src="multiplayer.js"></script>
   <script src="test-world.js"></script>
+  <script src="touch.js"></script>
+  <script src="screenfx.js"></script>
   <script src="heist-test.js"></script>
 </body>
 </html>

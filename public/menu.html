@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arkranium</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #a9b8c6; touch-action: manipulation; }
+    canvas { display: block; }
+
+    /* The monitor: a 960 x 552 page, stretched onto the screen in the cabin by menu.js. */
+    #monitor { position: fixed; left: 0; top: 0; width: 960px; height: 552px; box-sizing: border-box;
+               transform-origin: 0 0; overflow: hidden; visibility: hidden;
+               background: radial-gradient(ellipse at 50% 30%, #0d3340 0%, #061a22 55%, #030d12 100%);
+               color: #cfeff7; font: 22px/1.35 ui-monospace, Consolas, monospace; user-select: none; }
+    #monitor::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+                      background: repeating-linear-gradient(0deg, rgba(0,0,0,0.16) 0 2px, transparent 2px 5px); }
+    #monitor .bar { display: flex; justify-content: space-between; align-items: center; height: 46px; padding: 0 22px;
+                    border-bottom: 2px solid rgba(95,232,255,0.45); color: #5fe8ff; font-size: 18px; letter-spacing: 2px; }
+    #monitor .bar b { color: #e8f6ff; }
+    #monitor .page { display: none; position: absolute; left: 0; right: 0; top: 48px; bottom: 0; padding: 22px 30px; }
+    #monitor .page.on { display: block; }
+    #monitor h1 { margin: 6px 0 2px; font-size: 64px; letter-spacing: 14px; color: #e8f6ff; font-weight: 800; }
+    #monitor h1 span { color: #5fe8ff; }
+    #monitor h2 { margin: 0 0 16px; font-size: 30px; letter-spacing: 6px; color: #5fe8ff; }
+    #monitor .sub { color: #7fb4c2; font-size: 18px; margin-bottom: 22px; }
+    #monitor button { font: bold 24px ui-monospace, Consolas, monospace; letter-spacing: 2px; cursor: pointer;
+                      color: #05141c; background: #5fe8ff; border: 0; padding: 12px 22px; }
+    #monitor button:hover { background: #a6f3ff; }
+    #monitor button.alt { background: transparent; color: #5fe8ff; border: 2px solid rgba(95,232,255,0.6); }
+    #monitor button.alt:hover { background: rgba(95,232,255,0.15); }
+    #monitor button.on { background: #ffd27a; color: #05141c; border-color: #ffd27a; }
+    #monitor button:disabled { background: #24434d; color: #7fb4c2; cursor: default; }
+    #monitor .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    #monitor .tile { text-align: left; padding: 16px 20px; min-height: 92px; background: rgba(95,232,255,0.08);
+                     color: #e8f6ff; border: 2px solid rgba(95,232,255,0.55); }
+    #monitor .tile:hover { background: rgba(95,232,255,0.22); }
+    #monitor .tile b { display: block; font-size: 36px; color: #5fe8ff; letter-spacing: 4px; }
+    #monitor .tile small { display: block; font: 21px ui-monospace, Consolas, monospace; letter-spacing: 0; color: #9fc9d4; margin-top: 4px; }
+    #monitor .back { position: absolute; right: 30px; top: 18px; font-size: 18px; padding: 6px 14px; }
+    #monitor input[type=text] { font: 24px ui-monospace, Consolas, monospace; padding: 8px 12px; width: 300px;
+                                background: #0b2630; color: #e8f6ff; border: 2px solid #2f6a78; outline: none; }
+    #monitor input[type=text]:focus { border-color: #5fe8ff; }
+    #monitor .row { display: flex; gap: 14px; align-items: center; margin-bottom: 16px; }
+    #monitor .lbl { width: 190px; color: #7fb4c2; }
+    #monitor .level { display: flex; justify-content: space-between; align-items: center; gap: 20px;
+                      padding: 16px 20px; margin-bottom: 14px; border: 2px solid rgba(95,232,255,0.55); background: rgba(95,232,255,0.06); }
+    #monitor .level.locked { opacity: 0.45; border-style: dashed; }
+    #monitor .level b { color: #e8f6ff; font-size: 26px; }
+    #monitor .level p { margin: 4px 0 0; font-size: 17px; color: #9fc9d4; }
+    #monitor .code { font-size: 54px; color: #ffd27a; letter-spacing: 12px; }
+    #monitor .status { color: #ffd27a; font-size: 18px; min-height: 24px; }
+    #monitor .keys { height: 300px; overflow-y: auto; font-size: 16px; line-height: 1.5; columns: 2; column-gap: 30px;
+                     padding-right: 8px; scrollbar-color: #2f6a78 transparent; }
+    #monitor .keys div { break-inside: avoid; }
+    #monitor .keys b { color: #5fe8ff; }
+    #monitor .keys h3 { margin: 4px 0 2px; font-size: 16px; color: #ffd27a; letter-spacing: 2px; }
+    #monitor input[type=range] { width: 300px; accent-color: #5fe8ff; }
+    #monitor a { color: #7fb4c2; font-size: 16px; }
+    #turn { display: none; position: fixed; left: 50%; top: 24px; transform: translateX(-50%); z-index: 5; padding: 12px 18px;
+            background: rgba(5,20,28,0.85); border: 1px solid #5fe8ff; color: #e8f6ff; font: 16px sans-serif; pointer-events: none; }
+    @media (orientation: portrait) and (pointer: coarse) { #turn { display: block; } }
+  </style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="turn">Turn your phone sideways</div>
+
+  <div id="monitor">
+    <div class="bar"><span>CREW TERMINAL</span><span id="barRoom">SOLO</span></div>
+
+    <div class="page on" id="pMain">
+      <h1>ARK<span>RANIUM</span></h1>
+      <div class="sub">Rob the Theocracy's trains. Get out alive.</div>
+      <div class="grid">
+        <button class="tile" data-go="pPlay"><b>PLAY</b><small>Pick a level and go</small></button>
+        <button class="tile" data-go="pMulti"><b>MULTIPLAYER</b><small id="mainMulti">Play with up to 4 crew</small></button>
+        <button class="tile" data-go="pCrew"><b>CREW</b><small>Your name and your cloth</small></button>
+        <button class="tile" data-go="pSettings"><b>SETTINGS</b><small>Mouse and controls</small></button>
+      </div>
+      <div style="position:absolute; left:30px; bottom:16px"><a href="hub.html">Test pages</a></div>
+    </div>
+
+    <div class="page" id="pPlay">
+      <h2>LEVELS</h2>
+      <button class="alt back" data-go="pMain">BACK</button>
+      <div class="level">
+        <div><b>1 · CARGO RUN</b><p>Catch the cargo train on the cliff line. Board it, crack a hatch,<br>winch the crates up to the ship and fly off.</p></div>
+        <button id="startCargo">START</button>
+      </div>
+      <div class="level locked">
+        <div><b>2 · ???</b><p>More levels coming.</p></div>
+        <button disabled>LOCKED</button>
+      </div>
+      <div class="status" id="playStatus"></div>
+    </div>
+
+    <div class="page" id="pMulti">
+      <h2>MULTIPLAYER</h2>
+      <button class="alt back" data-go="pMain">BACK</button>
+      <div id="mOut">
+        <div class="row"><span class="lbl">Your name</span><input type="text" id="mName" maxlength="24" placeholder="name"></div>
+        <div class="row"><span class="lbl">New room</span><button id="mCreate">CREATE ROOM</button></div>
+        <div class="row"><span class="lbl">Friend's room</span><input type="text" id="mCode" maxlength="4" placeholder="CODE" style="width:140px; text-transform:uppercase"><button id="mJoin" class="alt">JOIN</button></div>
+      </div>
+      <div id="mIn" style="display:none">
+        <div class="row"><span class="lbl">Room</span><span class="code" id="mRoom"></span></div>
+        <div class="row" style="align-items:flex-start"><span class="lbl">Crew</span><div id="mPlayers"></div></div>
+        <div class="row"><button id="mCopy" class="alt">COPY INVITE LINK</button><button id="mLeave" class="alt">LEAVE ROOM</button></div>
+      </div>
+      <div class="status" id="mStatus"></div>
+    </div>
+
+    <div class="page" id="pCrew">
+      <h2>CREW</h2>
+      <button class="alt back" data-go="pMain">BACK</button>
+      <div class="row"><span class="lbl">Name</span><input type="text" id="cName" maxlength="24" placeholder="name"></div>
+      <div class="row"><span class="lbl">Cloth</span>
+        <button class="alt" data-cloth="scarf">SCARF</button><button class="alt" data-cloth="halfcape">HALF CAPE</button><button class="alt" data-cloth="cloak">LONG CLOAK</button>
+      </div>
+      <div class="sub">You sit on the bench nearest the cockpit. Pick a cloth and watch it change.</div>
+      <div class="status" id="cStatus"></div>
+    </div>
+
+    <div class="page" id="pSettings">
+      <h2>SETTINGS</h2>
+      <button class="alt back" data-go="pMain">BACK</button>
+      <div class="row"><span class="lbl">Mouse speed</span><input type="range" id="sSens" min="0.25" max="3" step="0.05"><span id="sSensV"></span></div>
+      <div class="row"><span class="lbl">Invert up/down</span><button class="alt" id="sInv">OFF</button></div>
+      <div class="keys">
+        <div><h3>ON FOOT</h3>
+          <b>W A S D</b> walk · <b>Shift</b> run<br><b>Space</b> jump, again in the air: boost<br><b>C</b> crouch / sneak (running: slide)<br>
+          <b>Right-click / G</b> grapple<br><b>Left-click</b> use weapon<br><b>1-5</b> weapons · <b>9</b> grenade · <b>R</b> reload<br>
+          <b>6</b> hack · <b>7</b> cut · <b>8</b> charge (hatches)<br><b>E</b> pick up / hook crate / fly / top gun<br><b>K</b> skis</div>
+        <div><h3>FLYING</h3>
+          <b>Mouse</b> spin and aim · <b>Left-click</b> guns<br><b>W A S D</b> fly · <b>Space / Shift</b> up / down<br><b>Ctrl</b> boost · <b>Hold right-click</b> look around<br>
+          <b>E</b> leave the controls · <b>Z</b> autopilot<br><b>Q</b> back hatch · <b>F</b> flares<br><b>X</b> lights · <b>V</b> landing gear</div>
+        <div><h3>ANYTIME</h3>
+          <b>Tab</b> tech lens (stats, help, markers)<br><b>L</b> helmet lens (first person)<br><b>Wheel</b> zoom, all the way in: first person<br>
+          <b>B</b> cloth · <b>F1</b> restart · <b>Esc</b> leave fullscreen</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="3d.js"></script>
+  <script src="train.js"></script>
+  <script src="ship.js"></script>
+  <script src="suit.js"></script>
+  <script src="weapons.js"></script>
+  <script src="net.js"></script>
+  <script src="test-world.js"></script>
+  <script src="menu.js"></script>
+</body>
+</html>
