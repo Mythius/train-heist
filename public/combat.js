@@ -457,7 +457,14 @@ class Combat {
     if (firing && aim && !this.gunLocked && !ship.destroyed) {
       // Where the crosshair is: the first thing on its line (or far along it).
       const h = this.rayFirst(aim.o, aim.d, G.range);
-      const target = h.hit ? h.at : aim.o.add(aim.d.scale(G.range * 0.7));
+      let target = h.hit ? h.at : aim.o.add(aim.d.scale(G.range * 0.7));
+      // Aim help: a drone near the aimer's line (within G.assist degrees) is targeted,
+      // leading it so the bolts arrive where it will be.
+      const drone = h.d || this._droneNearLine(aim.o, aim.d, G.range, G.assist);
+      if (drone) {
+        const tFly = drone.pos.sub(aim.o).length() / G.speed;
+        target = drone.pos.add((drone.vel || new Point(0, 0, 0)).sub(ship.velocity).scale(tFly));
+      }
       const F = aim.d, cosCone = Math.cos(G.cone * DEG); // guns swivel to the aimer, then bend a little toward what's on its line
       while (this._gunCool <= 0 && !this.gunLocked) {
         this._gunCool += 1 / G.rate;
@@ -480,10 +487,23 @@ class Combat {
     for (const b of this.bolts) {
       const step = b.vel.scale(dt), len = step.length();
       b.life -= dt;
-      const h = len > 1e-6 ? this._rayAll(b.pos, step.scale(1 / len), len, { headshots: false })[0] : null;
+      const h = len > 1e-6 ? this._rayAll(b.pos, step.scale(1 / len), len, { headshots: false, droneR: G.droneHitR })[0] : null;
       if (h) { this.applyHit(h, b.dmg || G.damage); b.life = 0; } else b.pos = b.pos.add(step);
     }
     this.bolts = this.bolts.filter((b) => b.life > 0);
+  }
+
+  /** The live drone closest to the line o + dir·t (within maxDeg degrees and range), or null. */
+  _droneNearLine(o, dir, range, maxDeg) {
+    let best = null, bestA = maxDeg * DEG;
+    for (const d of this.drones) {
+      if (d.dead) continue;
+      const v = d.pos.sub(o), dist = v.length();
+      if (dist < 1 || dist > range) continue;
+      const a = Math.acos(Math.max(-1, Math.min(1, v.dot(dir) / dist)));
+      if (a < bestA) { bestA = a; best = d; }
+    }
+    return best;
   }
 
   /** The top gun: fires along its barrels, bending a little toward the crosshair. */
@@ -521,7 +541,7 @@ class Combat {
   }
 
   /** Everything along a ray, nearest first: [{ t, at, g | d | tu | train | rock, mult }]. */
-  _rayAll(o, dir, range, { headshots = true } = {}) {
+  _rayAll(o, dir, range, { headshots = true, droneR = 0.9 } = {}) {
     const end = o.add(dir.scale(range)), list = [];
     const add = (t, h) => { if (t != null) list.push({ t, at: o.add(dir.scale(range * t)), ...h }); };
     for (const g of this.guards) {
@@ -530,7 +550,7 @@ class Combat {
       const th = headshots ? segSphere(o, end, g.m.position.add(g.m.up.scale(1.65)), 0.3) : null;
       if (th != null && (tb == null || th <= tb)) add(th, { g, mult: 2 }); else add(tb, { g, mult: 1 }); // headshot = double
     }
-    for (const d of this.drones) if (!d.dead) add(segSphere(o, end, d.pos, 0.9), { d });
+    for (const d of this.drones) if (!d.dead) add(segSphere(o, end, d.pos, droneR), { d });
     for (const tu of this.turrets) if (!tu.dead) add(segSphere(o, end, this._turretPos(tu).add(tu.car.up.scale(1.3 * tu.t.scale)), 2.2 * tu.t.scale), { tu });
     add(this._hitCars(o, end), { train: true });
     if (this.solid) { const r = this.solid(o, dir, range); if (r != null) add(r / range, { rock: true }); }

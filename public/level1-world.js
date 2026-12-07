@@ -1233,10 +1233,15 @@ const wind = new Point(17, -11, 7);
 function drawSnow(camera, dt, paused = false) {
   const cp = camera.position;
   const wrap = (v, c, half) => (((v - c + half) % (2 * half)) + 2 * half) % (2 * half) + c - half;
+  // No snow inside the ship's hull, or around you when you're inside a train car.
+  const sp = typeof ship !== "undefined" && ship.position ? ship.position : null;
+  const inCar = typeof crew !== "undefined" && crew && !crew.hidden && crew.plat && crew.plat.kind === "inside";
   scene.beginPath();
   for (const f of flakes) {
     if (!paused) { f.x += wind.x * dt; f.y += wind.y * dt; f.z += wind.z * dt; }
     f.x = wrap(f.x, cp.x, 70); f.y = wrap(f.y, cp.y, 50); f.z = wrap(f.z, cp.z, 70);
+    if (sp && (f.x - sp.x) ** 2 + (f.y - sp.y) ** 2 + (f.z - sp.z) ** 2 < 100) continue;
+    if (inCar && (f.x - cp.x) ** 2 + (f.y - cp.y) ** 2 + (f.z - cp.z) ** 2 < 49) continue;
     scene.moveTo(f.x, f.y, f.z);
     scene.lineTo(f.x + wind.x * 0.05, f.y + wind.y * 0.05, f.z + wind.z * 0.05);
   }

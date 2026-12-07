@@ -119,8 +119,10 @@ const SHIP_GUNS = {
   damage: 20,
   speed: 650,         // m/s (plus the ship's own speed)
   range: 650,
-  spread: 0.35,       // degrees
+  spread: 0.12,       // degrees
   cone: 14,           // how far the bolts can bend off the aimer's line to meet what's on it
+  assist: 2.5,        // degrees: a drone this close to the aimer's line gets targeted (and led)
+  droneHitR: 1.8,     // m: how close a bolt has to pass a drone to hit it
   heatPerShot: 3.2,   // % per shot…
   cool: 22,           // …and % cooled per second
   unlock: 35,         // overheated: locked until this cool

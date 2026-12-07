@@ -807,7 +807,7 @@ function drawHud() {
     const h = combat.rayFirst(ship.aimOrigin, ship.aimDir, SHIP_GUNS.range);
     const p = camera.project(h.at, W, H);
     if (p && p.x > -50 && p.x < W + 50 && p.y > -50 && p.y < H + 50) {
-      const foe = h.g || h.d || h.tu;
+      const foe = h.g || h.d || h.tu || combat._droneNearLine(ship.aimOrigin, ship.aimDir, SHIP_GUNS.range, SHIP_GUNS.assist); // red = the guns will hit it
       ctx.strokeStyle = foe ? "#ff4a3a" : "#ffd27a"; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(p.x, p.y, 15, 0, Math.PI * 2);
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(p.x + dx * 9, p.y + dy * 9); ctx.lineTo(p.x + dx * 21, p.y + dy * 21); }
