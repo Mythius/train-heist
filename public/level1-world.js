@@ -733,8 +733,203 @@ for (const sg of segments) if (sg) for (const m of sg.meshes) { m.cullSphere = {
 for (const m of rivers) scene.add(m);
 console.timeEnd("level1: rail + structures");
 
-// What counts as solid besides the ground: rock walls, roofs, portals, bridges.
-const structureProbe = meshProbe(segments.filter(Boolean).flatMap((sg) => sg.meshes.filter((m) => m.faces.length && m.faces.length < 20000 && !m._rail)));
+// =============================================================================
+// THE CHECKPOINT FORT: a floating oil rig hovering over the track, bristling with
+// turrets (they turn to follow you) and searchlights (they sweep the sky).
+// Local space: +X along the track, +Y up, +Z to the right. Origin = the rail.
+// =============================================================================
+const RIG = (() => {
+  const s = ROUTE.checkpointAt, f = track.frameAt(s);
+  const F = new Point(f.forward.x, 0, f.forward.z).normalize(), S = F.cross(Y).normalize();
+  const O = new Point(f.position.x, f.position.y + 55, f.position.z); // hovering: pontoons ~65 m up
+  const toWorld = (x, y, z) => O.add(F.scale(x)).add(Y.scale(y)).add(S.scale(z));
+  return { s, F, S, O, toWorld, turrets: [], lights: [], DECK: 84 };
+})();
+const rigMesh = (() => {
+  const b = new CarBuilder("#3a3d45");
+  const steel = "#3a3d45", steel2 = "#4b4f58", dark = "#24262c", rig = "#c9a23a", rust = "#7a4a32", hullC = "#5b3a2e";
+  const lit = (fill) => ({ fill, shade: false });
+  const D = RIG.DECK;
+  const P = (x, y, z) => new Point(x, y, z);
+  const beam = (a, c, half, fill) => bar(b.mesh, a, c, Y.add(P(0.3, 0, 0.2)), half, fill);
+  // --- the two hover pontoons (semi-submersible hulls), glowing thrusters underneath
+  for (const z of [-62, 62]) {
+    const hull = [[14, z - 11], [14, z + 11], [22, z + 13], [30, z + 11], [30, z - 11], [22, z - 13]];
+    const nose = hull.map(([y, zz]) => [y + 3, z + (zz - z) * 0.5]);
+    b.loft(nose, -128, hull, -112, hullC);
+    b.loft(hull, -112, hull, 112, hullC, { capA: false, capB: false });
+    b.loft(hull, 112, nose, 128, hullC);
+    b.box(-112, 112, 29.9, 30.6, z - 11, z + 11, rig); // deck stripe
+    for (let x = -90; x <= 90; x += 45) {
+      b.cylY(x, z, 10, 14, 7, 10, dark);
+      b.box(x - 5, x + 5, 9.6, 10, z - 5, z + 5, lit(k3(x) ? "#ffb05a" : "#5fe8ff"));
+      // hover jet: a see-through glow pushing down
+      for (let q = 0; q < 8; q++) {
+        const a0 = (q / 8) * Math.PI * 2, a1 = ((q + 1) / 8) * Math.PI * 2;
+        b.face([P(x + Math.cos(a0) * 5, 9.5, z + Math.sin(a0) * 5), P(x + Math.cos(a1) * 5, 9.5, z + Math.sin(a1) * 5),
+          P(x + Math.cos(a1) * 9, -30, z + Math.sin(a1) * 9), P(x + Math.cos(a0) * 9, -30, z + Math.sin(a0) * 9)],
+          { fill: k3(x) ? "rgba(255,170,80,0.16)" : "rgba(95,232,255,0.16)", shade: false });
+      }
+    }
+  }
+  function k3(x) { return Math.round(x / 45) % 2 === 0; }
+  // --- four big legs + bracing
+  const legs = [[-80, -62], [80, -62], [-80, 62], [80, 62]];
+  for (const [x, z] of legs) {
+    b.cylY(x, z, 28, D - 10, 9, 12, rig);
+    for (let y = 40; y < D - 12; y += 14) b.cylY(x, z, y, y + 1.5, 9.6, 12, dark); // rings
+  }
+  for (const z of [-62, 62]) { beam(P(-80, 32, z), P(80, D - 14, z), 1.6, rust); beam(P(80, 32, z), P(-80, D - 14, z), 1.6, rust); }
+  for (const x of [-80, 80]) beam(P(x, 50, -62), P(x, 50, 62), 1.6, rust); // high over the train
+  // --- main deck (box girder with an underside truss look)
+  b.box(-118, 118, D - 14, D, -84, 84, steel);
+  b.box(-120, 120, D - 2, D, -86, 86, steel2);
+  for (let x = -110; x <= 110; x += 22) b.box(x - 1.5, x + 1.5, D - 17, D - 14, -84, 84, dark); // underside ribs
+  // hazard stripes along the deck edge
+  for (let k = 0; k < 24; k++) {
+    const x0 = -120 + k * 10, c = k % 2 ? "#e8b13a" : "#1d1e22";
+    b.box(x0, x0 + 10, D - 6, D - 2, -86.4, -86, c); b.box(x0, x0 + 10, D - 6, D - 2, 86, 86.4, c);
+  }
+  // under-deck lights
+  for (let x = -100; x <= 100; x += 40) for (const z of [-40, 0, 40]) b.box(x - 3, x + 3, D - 17.3, D - 17, z - 1, z + 1, lit("#fff0c8"));
+  // --- accommodation block + helipad (aft, left)
+  b.box(60, 108, D, D + 34, -78, -22, "#8a8f98");
+  for (let y = D + 5; y < D + 32; y += 7) {
+    b.box(59.8, 60, y, y + 2.4, -76, -24, lit("#ffd98a"));
+    b.box(60, 108, y, y + 2.4, -78.2, -78, lit("#ffd98a"));
+  }
+  const pad = [];
+  for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2 + Math.PI / 8; pad.push([Math.cos(a) * 30, Math.sin(a) * 30]); }
+  b.face(pad.map(([x, z]) => P(84 + x, D + 36, -50 + z)), "#2d3038");
+  b.face(pad.map(([x, z]) => P(84 + x, D + 34, -50 + z)).reverse(), dark);
+  b.box(78, 80, D + 36, D + 36.2, -60, -40, "#e8b13a"); b.box(88, 90, D + 36, D + 36.2, -60, -40, "#e8b13a"); b.box(80, 88, D + 36, D + 36.2, -51, -49, "#e8b13a");
+  for (const [x, z] of [[60, -22], [108, -22], [60, -78], [108, -78]]) beam(P(x, D + 34, z), P(84 + (x - 84) * 1.1, D + 36, -50 + (z + 50) * 1.1), 0.8, dark);
+  // --- the derrick: a tall lattice tower over a drill floor
+  b.box(-40, 0, D, D + 10, -10, 30, steel2);
+  const dx = -20, dz = 10, H0 = D + 10, H1 = D + 95;
+  const corner = (t, i) => { const w = lerp(15, 4, t), sx = i & 1 ? 1 : -1, sz = i & 2 ? 1 : -1; return P(dx + sx * w, lerp(H0, H1, t), dz + sz * w); };
+  for (let i = 0; i < 4; i++) beam(corner(0, i), corner(1, i), 0.9, rig);
+  for (let k = 0; k < 6; k++) {
+    const t0 = k / 6, t1 = (k + 1) / 6;
+    for (const [i, j] of [[0, 1], [1, 3], [3, 2], [2, 0]]) { beam(corner(t0, i), corner(t0, j), 0.5, rig); beam(corner(t0, i), corner(t1, j), 0.4, rig); }
+  }
+  b.box(dx - 5, dx + 5, H1, H1 + 6, dz - 5, dz + 5, dark);
+  b.box(dx - 1, dx + 1, H1 + 6, H1 + 8, dz - 1, dz + 1, lit("#ff3a2a"));
+  // --- flare boom with a burning tip
+  beam(P(-110, D, 70), P(-175, D + 55, 120), 1.8, rig);
+  beam(P(-100, D, 84), P(-175, D + 55, 120), 1.1, rig);
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    b.face([P(-175 + Math.cos(a) * 5, D + 56, 120 + Math.sin(a) * 5), P(-175 + Math.cos(a + 1.26) * 5, D + 56, 120 + Math.sin(a + 1.26) * 5), P(-177, D + 80, 123)], lit(k % 2 ? "#ff7a2a" : "#ffc04a"));
+  }
+  // --- cranes
+  for (const [x, z, tx, tz] of [[25, -70, -60, -150], [-95, 55, -20, 140]]) {
+    b.cylY(x, z, D, D + 18, 4, 8, rig);
+    b.box(x - 5, x + 5, D + 18, D + 26, z - 4, z + 4, "#d6d9de");
+    beam(P(x, D + 22, z), P(tx, D + 70, tz), 1.5, rig);
+    beam(P(x, D + 30, z), P(tx, D + 70, tz), 0.25, dark);
+    b.box(x - 1, x + 1, D + 26, D + 32, z - 1, z + 1, rig);
+  }
+  // --- tanks, pipes, containers, stacks
+  for (const [x, z, r, h] of [[-90, -55, 9, 16], [-70, -60, 7, 13], [30, 55, 10, 18], [55, 60, 8, 14]]) {
+    b.cylY(x, z, D, D + h, r, 10, "#9aa0a8"); b.cylY(x, z, D + h, D + h + 1, r + 0.4, 10, rust);
+  }
+  for (let k = 0; k < 6; k++) {
+    const x = 5 + (k % 3) * 14, z = -30 + Math.floor(k / 3) * 7;
+    b.box(x, x + 12, D + (k > 2 ? 0 : 0), D + 6, z, z + 6, ["#a8402f", "#2f6aa8", "#c99a2e", "#4a7a3a"][k % 4]);
+  }
+  for (const z of [-8, 2]) { b.cylY(100, z, D, D + 40, 2.6, 8, "#6a6e76"); b.cylY(100, z, D + 40, D + 42, 3, 8, "#1d1e22"); }
+  for (let z = -70; z <= 70; z += 20) b.box(-118, 118, D + 1, D + 2, z, z + 1.2, "#6a4a36"); // deck pipes
+  const m = b.mesh;
+  setMeshFrame(m, RIG.O, RIG.F, Y);
+  m.cullSphere = { center: RIG.toWorld(0, 70, 0), radius: 260 };
+  return m.changed();
+})();
+scene.add(rigMesh);
+
+// Turrets: a static mount in the rig, a head (its own mesh) that turns to aim.
+(() => {
+  const D = RIG.DECK;
+  const mount = (x, y, z, kind, hang = false) => {
+    const b = new CarBuilder("#2e3138"), big = kind === "rail";
+    const s = big ? 1.8 : 1, sg = hang ? -1 : 1;
+    // mount (added to its own static mesh, aligned with the rig)
+    const mb = new CarBuilder("#2e3138");
+    mb.cylY(0, 0, hang ? -4 * s : 0, hang ? 0 : 4 * s, 4.5 * s, 10, "#3d4048");
+    const mm = mb.mesh; setMeshFrame(mm, RIG.toWorld(x, y, z), RIG.F, Y); mm.changed(); scene.add(mm);
+    // head: +X is where it points
+    b.box(-4 * s, 4 * s, -2.6 * s, 3 * s, -3.6 * s, 3.6 * s, "#3a3e46");
+    b.box(-4.2 * s, 2 * s, 3 * s, 3.6 * s, -3 * s, 3 * s, "#e8b13a");
+    if (big) {
+      for (const zz of [-1.6, 1.6]) {
+        b.box(3, 34, -0.6, 1.4, zz - 0.9, zz + 0.9, "#24262c");
+        b.box(6, 32, 1.4, 1.7, zz - 0.4, zz + 0.4, { fill: "#5fe8ff", shade: false });
+      }
+    } else for (const zz of [-1.3, 1.3]) b.box(3, 14, 0.2, 1.2, zz - 0.4, zz + 0.4, "#1d1e22");
+    b.box(-1, 1, 3.6 * s, 4 * s, -1, 1, { fill: "#ff3a2a", shade: false });
+    const head = b.mesh.changed(), pivot = RIG.toWorld(x, y + sg * 5.5 * s, z);
+    const out = RIG.F.scale(x).add(RIG.S.scale(z)); out.y = 0;
+    const T = { head, pivot, rest: out.length() > 1 ? out.normalize() : RIG.F, hang, kind, phase: hash2(x, z, 2) * 6.28 };
+    setMeshFrame(head, pivot, T.rest, Y);
+    scene.add(head);
+    RIG.turrets.push(T);
+  };
+  // deck edge flak turrets
+  for (const [x, z] of [[-110, -76], [-110, 76], [110, 76], [0, -78], [0, 78], [-112, 0], [112, 10], [45, 78]]) mount(x, D, z, "flak");
+  // anti-aircraft rail guns
+  mount(-70, D, -30, "rail"); mount(40, D, 30, "rail"); mount(84, D + 36, -50 + 22, "flak");
+  // hanging under the deck, covering the track
+  for (const [x, z] of [[-55, -30], [-55, 30], [55, -30], [55, 30]]) mount(x, D - 17, z, "flak", true);
+
+  // Searchlights: a lamp + a see-through beam, sweeping.
+  const light = (x, y, z, sky) => {
+    const b = new CarBuilder("#2a2c32");
+    b.box(-2.4, 1.2, -1.8, 1.8, -1.8, 1.8, "#2a2c32");
+    b.box(1.2, 1.4, -1.5, 1.5, -1.5, 1.5, { fill: "#fff6d8", shade: false });
+    const n = 10, sec = (r) => Array.from({ length: n }, (_, k) => { const a = (k / n) * Math.PI * 2; return [Math.cos(a) * r, Math.sin(a) * r]; });
+    b.loft(sec(1.5), 1.4, sec(60), 900, { fill: "rgba(255,244,205,0.10)", shade: false }, { capA: false, capB: false });
+    const mesh = b.mesh.changed(); mesh.fogScale = 0.5;
+    const L = { mesh, pos: RIG.toWorld(x, y, z), sky, phase: hash2(x, z, 5) * 6.28, base: Math.atan2(z, x) };
+    scene.add(mesh); RIG.lights.push(L);
+  };
+  for (const [x, z] of [[-118, -84], [-118, 84], [118, -84], [118, 84], [-40, -84], [30, 84]]) light(x, D + 3, z, true);
+  light(-20, D + 104, 10, true); light(84, D + 40, -78, true);
+  for (const [x, z] of [[-100, 0], [100, 0]]) light(x, D - 18, z, false);
+})();
+
+/** Turrets follow the camera when it's near; searchlights sweep. */
+let rigTime = 0;
+function updateRig(dt, camera) {
+  rigTime += dt;
+  const cp = camera.position, near = Math.hypot(cp.x - RIG.O.x, cp.z - RIG.O.z) < 9000;
+  for (const T of RIG.turrets) T.head.visible = near;
+  for (const L of RIG.lights) L.mesh.visible = near;
+  if (!near) return;
+  for (const T of RIG.turrets) {
+    let d = cp.sub(T.pivot);
+    const dist = d.length();
+    if (dist > 2500 || dist < 1) { // idle: slow look around
+      const a = Math.sin(rigTime * 0.25 + T.phase) * 0.8, c = Math.cos(a), sn = Math.sin(a);
+      d = new Point(T.rest.x * c - T.rest.z * sn, T.hang ? -0.15 : 0.25, T.rest.x * sn + T.rest.z * c);
+    }
+    d = d.normalize();
+    if (T.hang) d.y = Math.min(d.y, 0.15); else d.y = Math.max(d.y, -0.35);
+    d = d.normalize();
+    const up = Y.sub(d.scale(d.y)).normalize();
+    setMeshFrame(T.head, T.pivot, d, up);
+  }
+  for (const L of RIG.lights) {
+    const a = L.base + Math.sin(rigTime * 0.3 + L.phase) * 1.3 + rigTime * 0.15;
+    const e = L.sky ? 0.55 + 0.4 * Math.sin(rigTime * 0.21 + L.phase * 1.7) : -0.7 + 0.25 * Math.sin(rigTime * 0.4 + L.phase);
+    const h = Math.cos(e), loc = new Point(Math.cos(a) * h, Math.sin(e), Math.sin(a) * h);
+    const d = RIG.F.scale(loc.x).add(Y.scale(loc.y)).add(RIG.S.scale(loc.z)).normalize();
+    const up = Y.sub(d.scale(d.y)).normalize();
+    setMeshFrame(L.mesh, L.pos, d, up.length() > 0.01 ? up : RIG.F);
+  }
+}
+
+// What counts as solid besides the ground: rock walls, roofs, portals, bridges, the rig.
+const structureProbe = meshProbe([...segments.filter(Boolean).flatMap((sg) => sg.meshes.filter((m) => m.faces.length && m.faces.length < 20000 && !m._rail)), rigMesh]);
 
 /** Ray against the ground: distance, or null. */
 function groundRay(o, d, max) {
@@ -924,6 +1119,7 @@ function worldUpdate(dt, camera) {
   for (const m of rivers) m.visible = Math.hypot(m.cullSphere.center.x - cp.x, m.cullSphere.center.z - cp.z) < 4000;
   streamTerrain(cp, 7);
   updateSky(camera);
+  updateRig(dt, camera);
 }
 function streamTerrain(cp, budgetMs) {
   const t0 = performance.now();
