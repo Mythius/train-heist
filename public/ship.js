@@ -23,10 +23,10 @@ const SHIP_SPECS = {
   climbSpeed: 25,
   accel: 18,           // m/s² — how hard it can speed up / slow down (its "weight")
   climbAccel: 14,
-  turnRate: 62,        // degrees/second, fastest it can turn with the arrow keys
+  turnRate: 42,        // degrees/second, fastest it can turn with the arrow keys
   turnResponse: 3.3,   // how quickly a key turn builds up / settles (lower = heavier, smoother)
-  mouseTurnRate: 220,  // degrees/second, fastest the mouse can spin it
-  mouseResponse: 14,   // how tightly the ship follows the mouse (higher = snappier)
+  mouseTurnRate: 90,   // degrees/second, fastest the mouse can spin it
+  mouseResponse: 6,    // how tightly the ship follows the mouse (higher = snappier)
   aimUp: 75, aimDown: 75, // how far the aimer (mouse up/down) goes above / below level, degrees
   inputResponse: 4,    // how quickly W/A/S/D/Space/Shift ramp in and out (lower = smoother)
   radius: 6,           // collision size of the body

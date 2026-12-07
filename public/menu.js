@@ -223,25 +223,27 @@ if (inviteCode) { $("mCode").value = inviteCode; ensureNet().then(() => net.join
 else if (sessionStorage.getItem("netToken")) ensureNet(); // the server puts us back in our room
 
 // ---- levels ----
-const LEVELS = { cargo: "heist-test.html" };
+const LEVELS = { snowpass: "level1.html", cargo: "heist-test.html" };
 function goTo(level) {
   const u = new URL(LEVELS[level], location.href);
   if (net.room) u.searchParams.set("room", net.room.code);
   location.href = u.href;
 }
 function renderPlay() {
-  const btn = $("startCargo");
   const waiting = net.room && !net.isHost;
-  btn.disabled = !!waiting;
-  btn.textContent = waiting ? "HOST STARTS" : "START";
+  for (const btn of document.querySelectorAll("button.start")) {
+    btn.disabled = !!waiting;
+    btn.textContent = waiting ? "HOST STARTS" : "START";
+  }
   $("playStatus").textContent = net.room
     ? (net.isHost ? `Starts the level for all ${net.room.players.length} crew in room ${net.room.code}.` : `${net.nameOf(net.room.players[0].id)} (host) picks the level.`)
     : "Solo. Make a room in MULTIPLAYER to bring friends.";
 }
-$("startCargo").onclick = () => {
+for (const btn of document.querySelectorAll("button.start")) btn.onclick = () => {
   if (net.room && !net.isHost) return;
-  net.relay({ k: "menu", start: "cargo" });
-  setTimeout(() => goTo("cargo"), 150); // let the message get out first
+  const level = btn.dataset.level;
+  net.relay({ k: "menu", start: level });
+  setTimeout(() => goTo(level), 150); // let the message get out first
 };
 updateSeats();
 renderPlay();

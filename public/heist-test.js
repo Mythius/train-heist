@@ -400,7 +400,7 @@ function lookBy(dx, dy) {
     ship.freeYaw -= e.movementX * 0.15;
     ship.freePitch = Math.max(-70, Math.min(70, ship.freePitch - e.movementY * 0.15));
   } else if (piloting) {
-    mouseTurn -= e.movementX * 0.12;
+    mouseTurn -= e.movementX * 0.07; // ship turn per mouse pixel (lower = slower)
     ship.moveAim(-e.movementY * 0.12);
   } else if (gunning) {
     gunAim.yaw -= e.movementX * 0.12;
