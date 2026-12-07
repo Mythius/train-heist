@@ -98,11 +98,15 @@ class Track {
    *   groundReach     longest ground pillar, m (default 300)
    *   flipLength      the train turns over across this many metres (default 80)
    *   mountStep       how often to feel for rock, m (default 4)
+   *   mountFn         instead of a probe: (s, position, right) → { type, side, distance }
+   *                   for worlds that already know their mounts (big levels: much faster).
+   *                   type "wall" (side "left"/"right"), "ceiling", "ground", "none", or
+   *                   anything else (e.g. "bridge": no strut is built there).
    */
   constructor(points, options = {}) {
     const {
       loop = true, spacing = 1, maxLean = 45, fullLeanRadius = 150, leanSmoothing = 40, cliffSide = null,
-      probe = null, reach = 12, groundReach = 300, flipLength = 80, mountStep = 4,
+      probe = null, reach = 12, groundReach = 300, flipLength = 80, mountStep = 4, mountFn = null,
     } = options;
     if (points.length < 2) throw new Error("Track needs at least 2 points");
     this.loop = loop;
@@ -114,7 +118,7 @@ class Track {
     this._buildBase();
     /** Mount found every few metres (only with a probe): { s, type, side, distance }. */
     this.mounts = null;
-    if (probe) this._autoMount(probe, { reach, groundReach, flipLength, mountStep });
+    if (probe || mountFn) this._autoMount(probe, { reach, groundReach, flipLength, mountStep, mountFn });
     else this._manualRoll();
     this._buildUp(leanSmoothing);
   }
@@ -205,7 +209,7 @@ class Track {
   }
 
   // Feels for rock around the rail and works out mounts + roll automatically.
-  _autoMount(probe, { reach, groundReach, flipLength, mountStep }) {
+  _autoMount(probe, { reach, groundReach, flipLength, mountStep, mountFn }) {
     const pos = this._pos, n = pos.length, d = this._dist;
     const Y = new Point(0, 1, 0), DOWN = new Point(0, -1, 0);
     const avgDs = this.length / n;
@@ -217,6 +221,11 @@ class Track {
       const o = pos[i];
       const r = this._fwd[i].cross(this._baseUp[i]);
       const right = new Point(r.x, 0, r.z).normalize();
+      if (mountFn) {
+        const mf = mountFn(d[i], o, right);
+        mounts.push({ type: mf.type, side: mf.side || null, distance: mf.distance ?? null, s: d[i], i });
+        continue;
+      }
       const dl = probe(o, right.scale(-1), reach);
       const dr = probe(o, right, reach);
       let m;
@@ -462,13 +471,13 @@ const RAIL = {
 };
 
 /** The single big magnetic rail beam that the train rides. */
-function buildRailMesh(track, { step = 3 } = {}) {
+function buildRailMesh(track, { step = 3, from = 0, to = track.length } = {}) {
   const mesh = new Mesh([], normalizeStyle({ fill: RAIL.steel }));
   const glow = normalizeStyle({ fill: RAIL.glow, shade: false });
   const hw = RAIL.width / 2, hh = RAIL.height / 2;
-  const count = Math.ceil(track.length / step);
+  const count = Math.ceil((to - from) / step);
   const ring = (i) => {
-    const f = track.frameAt(track.loop ? i * step : Math.min(track.length, i * step));
+    const f = track.frameAt(track.loop ? from + i * step : Math.min(to, from + i * step));
     const c = f.position, R = f.right, U = f.up;
     return {
       tl: c.add(U.scale(hh)).sub(R.scale(hw)), tr: c.add(U.scale(hh)).add(R.scale(hw)),
@@ -501,7 +510,7 @@ function buildRailMesh(track, { step = 3 } = {}) {
  * on the other side of the rail, so it clears the brackets even while leaning 45°
  * into the cliff or hanging upside down.
  */
-function buildSupportsMesh(track, { every = 24, side = track.cliffSide, wallDistance = 7.5, drop = 3.0 } = {}) {
+function buildSupportsMesh(track, { every = 24, side = track.cliffSide, wallDistance = 7.5, drop = 3.0, from = 0, to = track.length } = {}) {
   const mesh = new Mesh([], normalizeStyle({ fill: "#3b3f44" }));
   const pad = normalizeStyle({ fill: "#2d3135" });
   const sign = side === "left" ? -1 : 1;
@@ -524,7 +533,7 @@ function buildSupportsMesh(track, { every = 24, side = track.cliffSide, wallDist
   });
   const Y = new Point(0, 1, 0);
 
-  for (let s = 0; s < track.length; s += every) {
+  for (let s = Math.ceil(from / every) * every; s < to; s += every) {
     const f = track.frameAt(s);
     const m = track.mountAt(s); // automatic mount, or null on hand-made tracks
     const under = f.position.sub(f.up.scale(RAIL.height / 2)); // rail underside

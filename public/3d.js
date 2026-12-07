@@ -679,6 +679,11 @@ class Scene {
     if (i >= 0) this.thingsToDraw.splice(i, 1);
   }
   clear() { this.thingsToDraw.length = 0; }
+  /** Removes a mesh and frees its GPU memory (use for things that won't come back). */
+  dispose(thing) {
+    this.remove(thing);
+    if (this._webgl && thing instanceof Mesh) this._webgl.dispose(thing);
+  }
 
   /** Same as camera.orbitalControls(scene.canvas, options). */
   orbitalControls(camera, options) {
@@ -1106,12 +1111,14 @@ vec3 thermalColor(float t) {
 const _FACE_VS = `
 attribute vec3 aPos; attribute vec3 aNormal; attribute vec4 aColor; attribute float aMode;
 uniform mat4 uModel, uViewProj; uniform mat3 uNormalMat;
-uniform vec3 uLight; uniform float uAmbient, uShading, uThermal, uHeat;
-varying vec4 vColor; varying float vDepth;
+uniform vec3 uLight; uniform float uAmbient, uShading, uThermal, uHeat, uFog;
+varying vec4 vColor; varying float vDepth; varying float vFog;
 ${_THERMAL_GLSL}
 void main() {
   gl_Position = uViewProj * uModel * vec4(aPos, 1.0);
   vDepth = 1.0 + max(gl_Position.w, 0.0);
+  float fd = max(gl_Position.w, 0.0) * uFog;   // scene.fog: exp² falloff with distance
+  vFog = 1.0 - exp(-fd * fd);
   float k = 1.0;
   if (uShading > 0.5 && aMode > 0.5) {         // aMode: 0 unshaded, 1 two-sided, 2 one-sided
     float d = dot(normalize(uNormalMat * aNormal), uLight);
@@ -1128,11 +1135,12 @@ void main() {
 
 const _LINE_VS = `
 attribute vec3 aA; attribute vec3 aB; attribute vec3 aParams; attribute vec4 aColor;
-uniform mat4 uModel, uView, uProj; uniform vec2 uViewport; uniform float uNear, uThermal, uHeat;
-varying vec4 vColor; varying float vDepth;
+uniform mat4 uModel, uView, uProj; uniform vec2 uViewport; uniform float uNear, uThermal, uHeat, uFog;
+varying vec4 vColor; varying float vDepth; varying float vFog;
 ${_THERMAL_GLSL}
 void main() {
   vColor = aColor;
+  vFog = 0.0;
   if (uThermal > 0.5) vColor = vec4(thermalColor(uHeat * 0.85 + 0.05), aColor.a);
   vDepth = 1.0;
   vec4 a = uView * uModel * vec4(aA, 1.0), b = uView * uModel * vec4(aB, 1.0);
@@ -1151,12 +1159,15 @@ void main() {
   c.xy += offset / half_ * c.w;
   gl_Position = c;
   vDepth = 1.0 + max(c.w, 0.0);
+  float fd = max(c.w, 0.0) * uFog;
+  vFog = 1.0 - exp(-fd * fd);
 }`;
 
 const _FS = `
 precision mediump float;
-varying vec4 vColor; varying float vDepth;
-void main() { gl_FragColor = vColor; }`;
+varying vec4 vColor; varying float vDepth; varying float vFog;
+uniform vec3 uFogColor;
+void main() { gl_FragColor = vec4(mix(vColor.rgb, uFogColor, vFog), vColor.a); }`;
 
 // Logarithmic depth (when the GPU supports EXT_frag_depth): the normal depth
 // buffer is very precise up close but coarse far away, so surfaces a few cm
@@ -1173,10 +1184,11 @@ precision highp float;
 #else
 precision mediump float;
 #endif
-varying vec4 vColor; varying float vDepth;
+varying vec4 vColor; varying float vDepth; varying float vFog;
 uniform float uLogC, uBias, uSlope;
+uniform vec3 uFogColor;
 void main() {
-  gl_FragColor = vColor;
+  gl_FragColor = vec4(mix(vColor.rgb, uFogColor, vFog), vColor.a);
   float d = log2(vDepth) * uLogC;
   gl_FragDepthEXT = d + uBias + uSlope * fwidth(d);
 }`;
@@ -1349,8 +1361,23 @@ class WebGLRenderer {
     const identity3 = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
     const L = scene.lightDirection;
 
-    const meshInfo = meshes.map((m) => ({ mesh: m, data: this._meshData(m), ...modelMatrices(m) }));
+    // Off-screen culling: a mesh with mesh.cullSphere = { center, radius } (world space)
+    // is skipped when the sphere is behind the camera, outside the view or past camera.far.
+    const planes = frustumPlanes(camera, W / H);
+    const visible = meshes.filter((m) => {
+      const cs = m.cullSphere;
+      if (!cs) return true;
+      for (const pl of planes) if (pl.n.x * cs.center.x + pl.n.y * cs.center.y + pl.n.z * cs.center.z - pl.d < -cs.radius) return false;
+      return true;
+    });
+    // Sky meshes (mesh.sky = true): drawn first, behind everything, never fogged.
+    const skyInfo = [], meshInfo = [];
+    for (const m of visible) (m.sky ? skyInfo : meshInfo).push({ mesh: m, data: this._meshData(m), ...modelMatrices(m) });
     const dyn = WebGLRenderer.build(dynamicFaces);
+    // Fog (scene.fog = { color, density }): exp² — density 1/1000 ≈ half hidden at 830 m.
+    const fog = scene.fog && !scene.thermal ? scene.fog : null;
+    const fogColor = fog ? rgba01(fog.color) : [0, 0, 0, 0], fogDensity = fog ? fog.density : 0;
+    const fogOf = (mesh) => (mesh.fog === false ? 0 : fogDensity * (mesh.fogScale ?? 1));
 
     // 1. Opaque faces.
     const fp = this.faceProg, layoutF = [["aPos", 3], ["aNormal", 3], ["aColor", 4], ["aMode", 1]];
@@ -1366,10 +1393,13 @@ class WebGLRenderer {
     // Heat vision (scene.thermal): each mesh is coloured by mesh.heat (0 cold … 1 hot).
     const thermal = scene.thermal ? 1 : 0;
     gl.uniform1f(fp.uniforms.uThermal, thermal);
+    gl.uniform3f(fp.uniforms.uFogColor, fogColor[0], fogColor[1], fogColor[2]);
+    if (skyInfo.length) this._drawSky(skyInfo, fp, layoutF, identity4, identity3);
     gl.disable(gl.BLEND);
     gl.enable(gl.POLYGON_OFFSET_FILL);
     for (const m of meshInfo) {
       if (!m.data.triCount) continue;
+      gl.uniform1f(fp.uniforms.uFog, fogOf(m.mesh));
       gl.uniformMatrix4fv(fp.uniforms.uModel, false, m.model);
       gl.uniform1f(fp.uniforms.uHeat, m.mesh.heat || 0);
       gl.uniformMatrix3fv(fp.uniforms.uNormalMat, false, m.normal);
@@ -1377,6 +1407,7 @@ class WebGLRenderer {
       gl.drawArrays(gl.TRIANGLES, 0, m.data.triCount);
     }
     if (dyn.tris.length) {
+      gl.uniform1f(fp.uniforms.uFog, fogDensity);
       gl.uniformMatrix4fv(fp.uniforms.uModel, false, identity4);
       gl.uniformMatrix3fv(fp.uniforms.uNormalMat, false, identity3);
       gl.uniform1f(fp.uniforms.uHeat, scene.dynamicHeat ?? 0.35);
@@ -1398,14 +1429,17 @@ class WebGLRenderer {
     gl.uniform1f(lp.uniforms.uBias, 0);
     gl.uniform1f(lp.uniforms.uSlope, 0);
     gl.uniform1f(lp.uniforms.uThermal, thermal);
+    gl.uniform3f(lp.uniforms.uFogColor, fogColor[0], fogColor[1], fogColor[2]);
     for (const m of meshInfo) {
       if (!m.data.lineCount) continue;
+      gl.uniform1f(lp.uniforms.uFog, fogOf(m.mesh));
       gl.uniformMatrix4fv(lp.uniforms.uModel, false, m.model);
       gl.uniform1f(lp.uniforms.uHeat, m.mesh.heat || 0);
       this._bind(lp, m.data.lineBuf, layoutL);
       gl.drawArrays(gl.TRIANGLES, 0, m.data.lineCount);
     }
     if (dyn.lines.length) {
+      gl.uniform1f(lp.uniforms.uFog, fogDensity * 0.6); // snow / tracers: fade a bit slower
       gl.uniformMatrix4fv(lp.uniforms.uModel, false, identity4);
       gl.uniform1f(lp.uniforms.uHeat, scene.dynamicHeat ?? 0.35);
       this._bind(lp, this._upload(dyn.lines), layoutL);
@@ -1433,6 +1467,7 @@ class WebGLRenderer {
       const data = [];
       for (const t of trans) WebGLRenderer.pushFace(data, t.face.points, t.normal, t.color, t.mode);
       gl.useProgram(fp.prog);
+      gl.uniform1f(fp.uniforms.uFog, fogDensity);
       gl.uniform1f(fp.uniforms.uHeat, 0.8); // see-through things: glass, jets
       gl.uniformMatrix4fv(fp.uniforms.uModel, false, identity4);
       gl.uniformMatrix3fv(fp.uniforms.uNormalMat, false, identity3);
@@ -1441,6 +1476,61 @@ class WebGLRenderer {
     }
     gl.depthMask(true);
   }
+
+  // Sky meshes: no depth test or fog, drawn in the order added (opaque faces, then
+  // see-through faces such as glows and light rays, in face order).
+  _drawSky(skyInfo, fp, layoutF, identity4, identity3) {
+    const gl = this.gl;
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.uniform1f(fp.uniforms.uFog, 0);
+    for (const m of skyInfo) {
+      gl.uniform1f(fp.uniforms.uHeat, m.mesh.heat || 0);
+      if (m.data.triCount) {
+        gl.disable(gl.BLEND);
+        gl.uniformMatrix4fv(fp.uniforms.uModel, false, m.model);
+        gl.uniformMatrix3fv(fp.uniforms.uNormalMat, false, m.normal);
+        this._bind(fp, m.data.triBuf, layoutF);
+        gl.drawArrays(gl.TRIANGLES, 0, m.data.triCount);
+      }
+      if (m.data.transparent.length) {
+        gl.enable(gl.BLEND);
+        const toWorld = m.mesh.worldTransform(), data = [];
+        for (const t of m.data.transparent) {
+          const points = t.face.points.map(toWorld);
+          WebGLRenderer.pushFace(data, points, newellNormal(points), t.color, t.mode);
+        }
+        gl.uniformMatrix4fv(fp.uniforms.uModel, false, identity4);
+        gl.uniformMatrix3fv(fp.uniforms.uNormalMat, false, identity3);
+        this._bind(fp, this._upload(data), layoutF);
+        gl.drawArrays(gl.TRIANGLES, 0, data.length / 11);
+      }
+    }
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+  }
+
+  /** Frees a mesh's GPU buffers now (for meshes you throw away, e.g. streamed terrain). */
+  dispose(mesh) {
+    const c = this.meshCache.get(mesh);
+    if (!c) return;
+    this.gl.deleteBuffer(c.triBuf);
+    this.gl.deleteBuffer(c.lineBuf);
+    this.meshCache.delete(mesh);
+  }
+}
+
+// The camera's 5 culling planes (left, right, top, bottom, far): { n, d }, inside where n·p ≥ d.
+function frustumPlanes(camera, aspect) {
+  const F = camera.forward, R = camera.right, U = camera.up, P = camera.position;
+  const ty = Math.tan((camera.fov * DEG) / 2), tx = ty * aspect;
+  const plane = (n) => { n = n.normalize(); return { n, d: n.dot(P) }; };
+  return [
+    plane(R.scale(-1).add(F.scale(tx))), plane(R.add(F.scale(tx))),
+    plane(U.scale(-1).add(F.scale(ty))), plane(U.add(F.scale(ty))),
+    { n: F.scale(-1), d: -(F.dot(P) + camera.far) },
+  ];
 }
 
 // ---- small math helpers for the WebGL renderer --------------------------------

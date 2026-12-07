@@ -238,6 +238,147 @@ STEALTH vs. FIGHTING
 
 
 =====================================================================
+5c. LEVEL 1 - THE SNOW PASS  (working name)  STATUS: STAGE 1 BUILT (world + track + train, try /level1.html); stages 2-4 next
+=====================================================================
+This becomes LEVEL 1 in the menu. The current "Cargo Run" level
+stays as a PRACTICE level.
+Claude builds the track and mountains for this level.
+
+THE IDEA
+A very long train races through a long, snowy mountain pass on a
+track that rides like a crazy roller coaster. You scout it from a
+mountain top, then chase it in the ship through a snowstorm, dodging
+searchlights, and rob it.
+
+LENGTH
+- Whole level: about 25 minutes.
+    - Scouting:  about 4 minutes.
+    - Chase + heist + escape: about 21 minutes.
+- The train keeps its normal speed (100 km/h). The track is made as
+  long as it needs to be to fill the time, one long run from start to
+  end (not a loop):
+    - about 42 km (26 miles), because the train is already moving
+      during scouting, plus a few km spare at the end.
+
+THE TRAIN
+- About 45 cars long, which makes it roughly 750-800 m long (nearly
+  half a mile).
+- ENGINE + 4 GUN CARS at the front, 36 CARGO CARS in the middle,
+  4 GUN CARS at the back. Same loot in every cargo car.
+
+THE TRACK - "A ROLLER COASTER THROUGH THE MOUNTAINS"
+- LOTS OF DIFFERENT SECTIONS one after another, so it never feels
+  the same for long.
+- LARGE UPS AND DOWNS: big climbs and big drops.
+- NOT TOO TWISTY: no loop-the-loops or corkscrews; turns stay
+  smooth (the normal automatic 45 degree lean).
+- Goes through TUNNELS (inside the mountains).
+- Crosses BRIDGES over deep gorges.
+- Wraps AROUND mountains on cliff faces (the magnetic monorail
+  bolted to the rock, flipping upside down under overhangs, as already
+  built).
+- Runs ALONG THE TOP of ridges and peaks.
+- A RIVER runs along the bottom of the valley below.
+- Snow everywhere, pine forests on the lower slopes.
+
+WEATHER AND SKY
+- SNOWSTORM: heavy snow and wind, hard to see far.
+- THE GIANT SHIP: a huge ship hangs high in the sky and blocks the
+  sun. Its enormous shadow falls across the pass.
+- CRAZY LIGHT RAYS: yellow sunbeams blasting out around the edges of
+  the giant ship, striped with black shadow rays.
+
+PART 1 - SCOUTING (about 4 minutes)
+- The crew starts standing on a nearby mountain top, overlooking the
+  pass.
+- A glowing 3D HOLOGRAM map floats in front of you (electronic,
+  blue/cyan style) showing the whole route and the train on it.
+- Scouting is JUST LOOKING: study the map and the route. Nothing to
+  place or mark. The train is already moving and shows on the map.
+- Up to 4 minutes; a READY button lets the crew leave early. The ship
+  is parked on the mountain next to you.
+- The map shows the ENEMY CHECKPOINT at the end of the route.
+
+PART 2 - THE CHASE (the rest of the level)
+- Board the ship (the tiltrotor we already have) and chase the train
+  down the pass.
+- RADAR AND SEARCHLIGHT STATIONS along the route scan the sky. Dodge
+  them: if one catches you, the enemy is ALERTED.
+- MISSILE LAUNCHERS stand next to the searchlights and fire missiles
+  at the ship. Fire FLARES (already on the ship) to throw them off.
+- Catch the train, board it, rob it (using everything already built:
+  hatches, crates, winch, combat, weapons).
+- THE CHECKPOINT AT THE END: an enemy checkpoint with anti-aircraft
+  rail guns waits at the end of the route. You must get off the
+  train and away before it reaches the checkpoint, or the rail guns
+  shred you.
+- TUNNELS: anyone on top of the train when it enters a tunnel is
+  KILLED. The ship can't follow inside - it has to fly up and over /
+  around the mountain and meet the train at the other end.
+- Escape.
+
+ENDING THE LEVEL
+- No win/lose screen for winning: the level is about MONEY. Whatever
+  cargo you get away with is sold for money.
+- Getting away with ANY amount of cargo unlocks the next level.
+
+TIME OF DAY: DUSK (fixed for this level).
+THE GIANT SHIP: decoration only.
+
+WHAT HAS TO BE BUILT (Claude's list, rough order)
+  1. The track: ~42 km of roller-coaster rail and the mountains around
+     it, in pieces that load as you go (the whole thing at once is too
+     big for a browser).
+  2. The world: mountains, tunnels, bridges, river, trees, snow.
+  3. The sky: snowstorm, the giant ship, its shadow, the light rays.
+  4. The 45-car train on the new track.
+  5. Radar + searchlight stations, the missile launchers beside them
+     (missiles chase the ship, flares fool them), and the alert when
+     you're caught. Tunnels that kill anyone on the roof.
+  5b. The enemy checkpoint at the end, with anti-aircraft rail guns.
+  6. The scouting mountain + the 3D hologram of the route.
+  7. Level flow: scouting -> ship -> chase -> heist -> escape -> end
+     screen. Put it in the menu as Level 1.
+  8. Multiplayer: all of it shared with the whole crew.
+
+LEVEL 1 OPEN QUESTIONS (answers go here)
+ [x] L1-1.  ANSWERED: keep "Cargo Run" as a practice level.
+ [x] L1-2.  ANSWERED: Claude builds the track and mountains.
+ [x] L1-3.  ANSWERED: train keeps its normal speed; the track is made
+            long enough to fill the time.
+ [x] L1-4.  ANSWERED: lots of different sections and large ups and
+            downs, but not too twisty.
+ [x] L1-5.  ANSWERED: engine + 4 gun cars at the front, 36 cargo cars
+            in the middle, 4 gun cars at the back. Loot is the same in
+            every cargo car for Level 1.
+ [x] L1-6.  ANSWERED: scouting is just looking at the hologram map.
+            Up to 4 minutes; a READY button lets you leave early. The
+            train is already moving while you scout (track ~42 km).
+ [x] L1-7.  ANSWERED: the tiltrotor we already have. Parked on
+            the scouting mountain next to you.
+ [x] L1-8.  ANSWERED: radar and searchlight stations scan the sky;
+            caught = enemy alerted. Missile launchers beside them
+            shoot at you; flares to evade.
+ [x] L1-9.  ANSWERED: the giant ship is decoration.
+ [x] L1-10. ANSWERED: dusk.
+ [x] L1-11. ANSWERED: no winning, just money. Any amount of cargo
+            unlocks the next level. Checkpoint at the end shreds
+            anyone still on or near the train.
+ [x] L1-12. ANSWERED: tunnels kill anyone on top of the train; the
+            ship has to fly around.
+ [x] L1-13. ANSWERED: radar/searchlight stations with missile
+            launchers along the route, the checkpoint at the end.
+ [x] L1-14. ANSWERED: missile launchers fire only once you've been
+            caught by a searchlight or radar.
+ [x] L1-15. ANSWERED: radar scans show as sweeping beams in the tech
+            lens (Tab).
+ [x] L1-16. ANSWERED: inside a cargo car is safe in tunnels.
+ [x] L1-17. ANSWERED: being alerted = the train's normal alarm
+            (turrets, guards, drones) + the missile launchers start
+            firing.
+
+
+=====================================================================
 6. TECHNICAL PLAN
 =====================================================================
 ENGINE: Browser Game, javascript custom engine (see public/3d.js please extend this engine)
@@ -635,3 +776,32 @@ so we never lose track.)
              air); inside the ship or a train car you warm up. Frost creeps
              in from the screen edges; fully frozen = losing health. No real
              storms yet: F3 starts / stops a test blizzard for the room.
+2026-12-05 - Level 1 is THE SNOW PASS (see section 5c): a 45-car train
+             on about 30 miles of roller-coaster track through a snowy
+             mountain pass (tunnels, bridges, cliffs, ridge tops, river,
+             trees), in a snowstorm under a giant ship that blocks the
+             sun (yellow and black light rays). About 25 minutes: about 4
+             minutes scouting from a mountain top with a 3D hologram of
+             the route, then a ship chase dodging searchlights.
+2026-12-06 - Level 1 answers: "Cargo Run" stays as a practice level.
+             Claude builds Level 1's track and mountains. The train keeps
+             its normal speed (100 km/h); the track is made long enough to
+             fill the time. Track: lots of different sections, large ups
+             and downs, not too twisty (no loops or corkscrews).
+2026-12-06 - Level 1 train: gun cars at the front and back, cargo in the
+             middle. Scouting is just looking at a hologram map of the
+             route. An enemy checkpoint with anti-aircraft rail guns is at
+             the end: leave the train before it gets there or be shredded.
+2026-12-06 - Level 1: radar + searchlight stations scan the sky (caught =
+             enemy alerted), missile launchers beside them (flares to
+             evade). Ship = current tiltrotor. Giant ship = decoration.
+             Dusk. No winning, just money; any cargo unlocks the next
+             level. Tunnels kill anyone on the train's roof; the ship
+             has to fly around them.
+2026-12-06 - Level 1 details: engine + 4 gun cars, 36 cargo, 4 gun cars;
+             same loot in every cargo car. Scouting up to 4 min with a
+             READY button to leave early; train already moving (track
+             ~42 km). Ship parked on the scouting mountain. Missiles only
+             after you're caught. Radar beams visible in the tech lens.
+             Inside a cargo car is safe in tunnels. Alert = train alarm +
+             missile launchers fire.

@@ -8,7 +8,8 @@
 // World: test-world.js. Click to grab the mouse.
 // =============================================================================
 
-const solid = meshProbe([cliff, ground, hill]);
+// World: test-world.js, or a level's world file (which provides worldSolid, worldSpawn, ...).
+const solid = typeof worldSolid !== "undefined" ? worldSolid : meshProbe([cliff, ground, hill]);
 const collide = makeShipCollider(solid, train);
 
 // Start behind the train, out over the drop, pointing the way it's going.
@@ -17,7 +18,7 @@ function spawnShip() {
   const out = new Point(f.baseRight.x, 0, f.baseRight.z).normalize().scale(side === "left" ? 1 : -1);
   return { position: f.position.add(out.scale(30)).add(new Point(0, 25, 0)), yaw: Math.atan2(-f.forward.x, -f.forward.z) / DEG };
 }
-const ship = new Ship(spawnShip());
+const ship = new Ship(typeof worldSpawn === "function" ? worldSpawn() : spawnShip());
 ship.addTo(scene);
 const carPlatforms = makeCarPlatforms(train);
 const crew = new CrewMember({ platforms: [...carPlatforms, ship.platform], solid, cloth: params.get("cloth") || localStorage.getItem("cloth") || "halfcape" }); // cloth: picked in the menu
@@ -83,6 +84,7 @@ function holdTarget() {
 
 // Test shortcut: stand at the top of the ski hill with skis on.
 function goToHill() {
+  if (typeof HILL === "undefined") return; // only the test world has the ski hill
   if (piloting) leaveControls();
   crew.grapple = null; crew.plat = null; crew._frame = null; crew.dead = false;
   crew.mode = "air"; crew._airTime = 1; crew.velocity = new Point(0, 0, 0);
@@ -199,6 +201,7 @@ function setStorm(on, from = null) {
   wind.x = w.x; wind.y = w.y; wind.z = w.z;
   heist.say(on ? `${from ? `${from}: ` : ""}Blizzard! Get inside or you'll freeze` : `${from ? `${from}: ` : ""}The storm is over`);
 }
+if (typeof worldStorm !== "undefined" && worldStorm) setStorm(true); // this level is one long snowstorm
 const sheltered = () => piloting || gunning || (crew.plat && (crew.plat === ship.platform || crew.plat.kind === "inside"));
 function updateCold(dt) {
   if (storm && !sheltered() && !crew.dead) {
@@ -554,6 +557,7 @@ function frame(now) {
   chargePressed = false;
 
   helmet.apply(!piloting && !gunning && crew.view === "first" && !crew.dead, dt);
+  if (typeof worldUpdate === "function") worldUpdate(dt, camera); // level worlds: stream terrain, sky
   drawSnow(camera, dt);
   drawGrapple();
   drawBoost();
@@ -561,6 +565,7 @@ function frame(now) {
   combat.draw(scene);
   mp.draw(scene);
   scene.drawFrom(camera);
+  if (typeof worldOverlay === "function") worldOverlay(scene.ctx, canvas.width, canvas.height, camera);
   drawHud();
   touch.update();
   requestAnimationFrame(frame);
@@ -717,7 +722,7 @@ function drawHud() {
   const nowMs = performance.now(); hudDt = Math.min(0.1, (nowMs - hudLast) / 1000); hudLast = nowMs;
   const ctx = scene.ctx, W = canvas.width, H = canvas.height;
   helmet.drawOverlay(ctx, W, H);
-  if (storm) { ctx.fillStyle = "rgba(225,235,245,0.22)"; ctx.fillRect(0, 0, W, H); } // blizzard whiteout
+  if (storm) { ctx.fillStyle = `rgba(225,235,245,${typeof stormHaze === "number" ? stormHaze : 0.22})`; ctx.fillRect(0, 0, W, H); } // blizzard whiteout
   screenFx.draw(ctx, W, H, hudDt, {
     health: combat.crewHealth / combat.specs.crewHealth, downed: combat.downed && !combat.failed,
     bleed: combat.bleed / combat.specs.bleedOut, reviving: revivedBy ? revivedBy.p : 0,
